@@ -22,7 +22,7 @@
 #   PRESET=chat-16gb ./02_fetch_and_serve.sh <pkg>       # pick another card preset
 #   EXTRA_SERVE_ARGS="--foo=bar" ./02_fetch_and_serve.sh <pkg>
 #
-# Cards declare several presets (0.2.0 cards on main: chat, chat-r9700,
+# Cards declare several presets (cards on main: chat, chat-r9700,
 # chat-16gb; the v0.1.0 tag: chat, chat-r9700), and loom-fetch --no-input
 # refuses to guess: "preset: select explicitly (N choices)". `chat` is the
 # Strix Halo preset. For hrx-loom 0.1.0 use REVISION=v0.1.0.
@@ -59,7 +59,7 @@ echo
 if ! loom-fetch --no-input --preset="$PRESET" --output="$OUT_DIR" "$CARD_URL"; then
   if [ -f "$OUT_DIR/model.json" ]; then
     echo "!! $OUT_DIR already holds a package, possibly from another hrx-loom" >&2
-    echo "   version (0.1.0 and 0.2.0 packages are not interchangeable)." >&2
+    echo "   version (loom-fetch will not overwrite an existing package)." >&2
     echo "   Remove it, or set WORKDIR to a fresh directory, and re-run." >&2
   fi
   exit 1
