@@ -42,7 +42,7 @@ no network and you do not want to run a server.
 
 ```bash
 cd strix-halo
-./01_install_loom.sh                                    # hrx-loom==0.2.0 into ~/loom/.venv
+./01_install_loom.sh                                    # hrx-loom==0.3.0 into ~/loom/.venv
 source ~/loom/.venv/bin/activate
 ./02_fetch_and_serve.sh loom-fun/bartowski-Qwen2.5-0.5B-Instruct-loom
 # in another terminal:
@@ -120,7 +120,7 @@ Confirmed against the HRX Loom quickstart, the loom-dev site and the
   — pulls the package and the upstream GGUF from its original repo, checking
   sha256. The GGUF is not re-hosted. Cards declare several presets (`chat` is
   the Strix Halo one), and without `--preset` a non-interactive fetch stops
-  with `preset: select explicitly (N choices)`. hrx-loom 0.2.0 also accepts
+  with `preset: select explicitly (N choices)`. hrx-loom 0.2.0+ also accepts
   `huggingface:<org>/<pkg>:chat`; 0.1.0 needs `--output` and an HTTP(S) URL.
 - `loom-serve --model=<dir>/model.json --device=amdgpu`, an OpenAI-style chat
   API on **127.0.0.1:8080** by default, emitting
@@ -128,9 +128,10 @@ Confirmed against the HRX Loom quickstart, the loom-dev site and the
 - `--listen=127.0.0.1:<port>` changes the address (repeatable).
 - `--memory_bytes=<n>` is an optional elastic cap; the default is no limit.
 - Not every OpenAI field is honored: 0.1.0 returns HTTP 400 for `stop` and
-  `user`, among others; 0.2.0 accepts `stop`, penalties, `n` and `logprobs`
-  but does not apply them. The demo only sends `model`, `messages`, `max_tokens`
-  and `temperature`.
+  `user`, among others; 0.2.0 and 0.3.0 accept `stop`, penalties, `n` and
+  `logprobs` but do not apply them. 0.3.0 returns HTTP 400 when a request has
+  no `model`. The demo only sends `model`, `messages`, `max_tokens` and
+  `temperature`.
 - `POST /v1/chat/completions`, `GET /v1/models`.
 - Stage scripts `loom-port-llm/port.sh`, `qualify.sh`, `finalize.sh`; nine
   skills; thirteen validation gates.
@@ -146,12 +147,17 @@ Confirmed against the HRX Loom quickstart, the loom-dev site and the
   on the descriptor screen (device, `memory_bytes`, context) come from the
   loom-dev catalog and the cards' quick starts. Do not quote the rest of the
   schema from this demo.
-- **Version pinning.** The loom-fun cards on `main` are 0.2.0 cards (promoted
-  2026-11-17), and `01_install_loom.sh` pins `hrx-loom[hf]==0.2.0` to match.
-  0.2.0 cannot serve 0.1.0 packages (`unknown model field 'pool_capacity'`),
-  and loom-fetch will not overwrite one (`conflicting installation document`),
-  so delete an old `loom-models/` directory after upgrading. To stay on 0.1.0:
-  `LOOM_VERSION=0.1.0 ./01_install_loom.sh` and
+- **Version pinning.** `01_install_loom.sh` pins `hrx-loom[hf]==0.3.0`, the
+  current release. The loom-fun cards refreshed on `main` from 2026-12-01
+  target 0.3.0, and the demo's default card serves on both 0.2.0 and 0.3.0. A
+  few cards' quick starts still say 0.2.0 and `--parameter_mode=preload`: on
+  0.3.0 drop that flag, because with it `loom-serve` prints `ready` but serves
+  no model (`/v1/models` is empty). After upgrading, a package fetched by an
+  older version still serves, but loom-fetch will not refresh it in place
+  (`conflicting installation document`), so fetch into a new directory or
+  delete the old `loom-models/` entry. 0.2.0 cannot serve 0.1.0 packages
+  (`unknown model field 'pool_capacity'`). To stay on an older release:
+  `LOOM_VERSION=0.2.0 ./01_install_loom.sh`, or `LOOM_VERSION=0.1.0` with
   `REVISION=v0.1.0 ./02_fetch_and_serve.sh <pkg>`.
 
 ### Tested on real hardware
@@ -161,7 +167,9 @@ On 2026-11-13 the scripts and live mode were run on a Strix Halo
 `loom-fun/bartowski-Qwen2.5-0.5B-Instruct-loom`: install, fetch, serve,
 `03_measure.sh`, and `/api/probe` at concurrency 1, 4 and 8 with no failures.
 Re-run on 2026-11-19 with hrx-loom 0.2.0 (cards at `main`, preset `chat`) and
-with 0.1.0 (cards at `v0.1.0`): same steps, no failures.
+with 0.1.0 (cards at `v0.1.0`): same steps, no failures. Re-run on 2026-12-03
+with hrx-loom 0.3.0 and 0.2.0 (card at `main`, preset `chat`): same steps, no
+failures.
 
 ### Two traps worth knowing about
 
