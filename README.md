@@ -8,8 +8,9 @@ inference engine, and where ports are driven by a coding agent via
 The demo has two halves:
 
 - a **browser demo** that runs anywhere, with no GPU, built on the real
-  published loom-fun benchmark catalog (51 models, 9 workloads, every number
-  linked to the CI run that produced it);
+  published loom-fun benchmark catalog (59 Strix Halo models as of
+  2026-12-11, 9 workloads, every charted number linked to the CI run that
+  produced it);
 - **runnable scripts** for a real Strix Halo box, so the same UI can show
   measurements from your own hardware instead of published figures.
 
@@ -61,10 +62,10 @@ unlocks. Published catalog numbers stay on screen but stay labelled published.
 
 | # | Screen | The point |
 |---|---|---|
-| 01 | **The stack** | A port is a *model package*, not an engine patch. Shows the compile path (one source → ELF / HSACO / SPIR-V / Wasm / NPU) and the published serve settings for any of the 51 ports. |
+| 01 | **The stack** | A port is a *model package*, not an engine patch. Shows the compile path (one source → ELF / HSACO / SPIR-V / Wasm / NPU) and the published serve settings for any port in the catalog. |
 | 02 | **The agent loop** | Port → Measure → Optimize → Report, with the real script names. The roofline step is what stops the agent burning a budget on an unreachable target, and the card generator refuses numbers without evidence. |
-| 03 | **Evidence** | The published benchmark data, wins *and* losses, each row linking to its GitHub Actions run. Live measurement panel when a server is attached. |
-| 04 | **What it unlocks** | The engine-maintainer bottleneck, the 13 validation gates across the catalog, and an explicit list of what this demo does not show. |
+| 03 | **Evidence** | The published benchmark data, wins *and* losses, each row linking to its GitHub Actions run. Speedups vs llama.cpp ROCm (the catalog's own figure), with a toggle for the published llama.cpp Vulkan baseline. Live measurement panel when a server is attached. |
+| 04 | **What it unlocks** | The engine-maintainer bottleneck, the validation gates across the catalog (the seven the loom-skills README documents plus the further checks the catalog records, failures listed), and an explicit list of what this demo does not show. |
 
 ---
 
@@ -88,20 +89,36 @@ data/catalog.json             extracted published catalog (built, not hand-writt
 frontend/                     index.html, styles.css, app.js — no CDN, no build step
 scripts/build_catalog.py      loom-data.js -> catalog.json  (read its docstring)
 scripts/build_standalone.py   inline everything into one HTML file
+scripts/check_drift.py        report drift vs PyPI, loom-fun.dev, loom-skills, links
 strix-halo/01_install_loom.sh install the SDK, with preflight checks
 strix-halo/02_fetch_and_serve.sh  fetch a package and serve it
 strix-halo/03_measure.sh      sanity check + small end-to-end measurement
 tests/fake_loom_serve.py      protocol-accurate stub — no real inference
-tests/test_demo.py            15 regression checks
+tests/test_demo.py            28 regression checks
+```
+
+Before a demo, check what has moved upstream (read-only; exit 1 means drift):
+
+```bash
+python3 scripts/check_drift.py
 ```
 
 Rebuild the catalog from a fresh upstream snapshot:
 
 ```bash
-curl -o /tmp/loom-data.js https://loom-fun.github.io/loom-dev/assets/loom-data.js
+curl -fsSL -o /tmp/loom-data.js https://loom-fun.dev/assets/loom-data.js
 python3 scripts/build_catalog.py --input /tmp/loom-data.js --output data/catalog.json
 python3 tests/test_demo.py
+python3 scripts/build_standalone.py      # keep dist/ in step
 ```
+
+`-L` matters: `loom-fun.github.io/loom-dev` now 301-redirects to
+`loom-fun.dev`, and without it curl saves the redirect page. The build keeps
+only models whose `primary_device` is Strix Halo (`--device` to change),
+lists any other-device models it dropped, tallies only the gates it knows
+(per-kernel `kernel:*` results are summarised, not counted), and prints every
+failing gate and any gate key it does not recognise. Read that output before
+committing a refresh.
 
 ---
 
@@ -111,8 +128,8 @@ python3 tests/test_demo.py
 
 ### What is verified
 
-Confirmed against the HRX Loom quickstart, the loom-dev site and the
-`loom-skills` README:
+Confirmed against the HRX Loom quickstart, the loom-fun.dev site and the
+`loom-skills` README (rechecked 2026-12-11):
 
 - `pip install 'hrx-loom[hf]'`; Python ≥ 3.12; Linux x86-64 glibc ≥ 2.39
   (Ubuntu 24.04+) or Windows 11 Git Bash; developed on gfx1151.
@@ -133,11 +150,16 @@ Confirmed against the HRX Loom quickstart, the loom-dev site and the
   no `model`. The demo only sends `model`, `messages`, `max_tokens` and
   `temperature`.
 - `POST /v1/chat/completions`, `GET /v1/models`.
-- Stage scripts `loom-port-llm/port.sh`, `qualify.sh`, `finalize.sh`; nine
-  skills; thirteen validation gates.
+- Stage scripts `loom-port-llm/port.sh`, `qualify.sh`, `finalize.sh`; the
+  README's skills table lists eleven skills (`loom-fleet` merged the former
+  `loom-org` and `loom-improve`) and documents seven validation gates (its reference comparison is two
+  catalog checks, `golden` and `compare`, so tab 04 shows eight tiles). The
+  published catalog records further checks per model (kernel tests, logits,
+  smoke tests, cold start), which the demo shows separately.
 - The benchmark catalog in `data/catalog.json` is a mechanical extraction of
-  the published `loom-data.js` (generated 2026-11-13). Nothing in it was
-  authored by hand.
+  the published `loom-data.js` (generated 2026-12-11; measurements dated
+  2026-11-30 to 2026-12-04; the hrx-loom version per run is not recorded).
+  Nothing in it was authored by hand.
 
 ### What is NOT verified — check before relying on it
 
@@ -149,10 +171,11 @@ Confirmed against the HRX Loom quickstart, the loom-dev site and the
   schema from this demo.
 - **Version pinning.** `01_install_loom.sh` pins `hrx-loom[hf]==0.3.0`, the
   current release. The loom-fun cards refreshed on `main` from 2026-12-01
-  target 0.3.0, and the demo's default card serves on both 0.2.0 and 0.3.0. A
-  few cards' quick starts still say 0.2.0 and `--parameter_mode=preload`: on
-  0.3.0 drop that flag, because with it `loom-serve` prints `ready` but serves
-  no model (`/v1/models` is empty). After upgrading, a package fetched by an
+  target 0.3.0, and the demo's default card serves on both 0.2.0 and 0.3.0. As
+  of 2026-12-11 one card's quick start still pins 0.2.0 and none use
+  `--parameter_mode=preload`; if an older note or card does, drop that flag on
+  0.3.0, because with it `loom-serve` prints `ready` but serves no model
+  (`/v1/models` is empty). After upgrading, a package fetched by an
   older version still serves, but loom-fetch will not refresh it in place
   (`conflicting installation document`), so fetch into a new directory or
   delete the old `loom-models/` entry. 0.2.0 cannot serve 0.1.0 packages
@@ -184,6 +207,11 @@ canonical read — and it is the only one carrying provenance (`date` and a
 GitHub Actions `source.url`). `scripts/build_catalog.py` reads devlab first and
 records which source each number came from.
 
+In the 2026-12-11 data, three models have numbers **only** at the top level,
+from a `local` run with no CI link. `build_catalog.py` leaves them out
+(`excluded_no_ci`, printed and named on tab 04) until a CI-linked run is
+published, so every charted number links to a CI run.
+
 **2. Missing is not zero, and not parity.** A gap in the data renders as an
 em-dash everywhere, never as `0` and never as `1.0`. "We have no evidence" and
 "it matched llama.cpp" are different claims, and conflating them manufactures a
@@ -210,15 +238,19 @@ does not do. For a real comparison against llama.cpp ROCm, use the
   three to four days; the hrx-system docs describe "a community contributor"
   porting fifty models over a weekend with a Claude subscription. Both are
   cited; pick the framing your audience needs and attribute it.
-- Comparisons use the llama.cpp **ROCm** backend at the build recorded per
-  model, because that is all `loom-data.js` carries. The model cards also
-  publish a same-runner llama.cpp **Vulkan** column. Vulkan is not uniformly
-  slower: across the cards it is usually the faster llama.cpp backend for
-  decode and the slower one for prefill. A ROCm-only decode speedup can
-  therefore overstate Loom's lead over the best llama.cpp configuration.
+- The primary comparison is the catalog's own speedup against the llama.cpp
+  **ROCm** backend at the build recorded per model. Since December the catalog
+  also publishes a llama.cpp **Vulkan** baseline per model (mostly b12211,
+  from its own runs). The catalog does not publish a Loom-vs-Vulkan speedup:
+  the demo computes Loom ÷ Vulkan baseline and labels it "derived". Medians
+  on 2026-12-11 (CI-linked Strix Halo numbers): decode 1.18× vs ROCm and
+  1.17× vs Vulkan; prefill at 32k 1.63× vs ROCm and 2.05× vs Vulkan. So Vulkan
+  is about as fast as ROCm for decode and slower for prefill. Individual
+  models differ, and a ROCm-only decode speedup can overstate Loom's lead over
+  the best llama.cpp configuration for a given model.
 - The catalog's own ranking is a geometric mean across decode, prefill and
   4-stream workloads. This demo reproduces that method over the nine published
-  workloads; expect small ordering differences from the loom-dev leaderboard.
+  workloads; expect small ordering differences from the loom-fun.dev leaderboard.
 
 ### Known gap
 
@@ -235,15 +267,18 @@ tokens if such a skill lands.
 python3 tests/test_demo.py
 ```
 
-15 checks: catalog extraction (devlab preference, no fabricated parity,
-regressions retained, provenance URLs present) and server behaviour (replay
+28 checks: catalog extraction (devlab preference, no fabricated parity,
+regressions retained, provenance URLs present), the build rules on synthetic
+input (one device per catalog, explicit gate list with per-kernel results kept
+out of the tally, models with no CI-linked run left out, derived Vulkan
+speedup), invariants of the built catalog, and server behaviour (replay
 when nothing is listening, replay responses carrying no metric fields at all,
 live detection, worker cap enforcement, absent-usage handling, failure
 counting). All pass against the stub.
 
 ## Sources
 
-- [loom-dev](https://loom-fun.github.io/loom-dev/) — leaderboard and catalog
+- [loom-fun.dev](https://loom-fun.dev/) — leaderboard and catalog (formerly loom-fun.github.io/loom-dev)
 - [loom-fun/loom-skills](https://github.com/loom-fun/loom-skills) — the agent skills
 - [ROCm/hrx-system](https://github.com/ROCm/hrx-system) — compiler and server
 - [HRX Loom docs](https://rocm.github.io/hrx-system/loom/)

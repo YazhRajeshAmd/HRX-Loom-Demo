@@ -106,6 +106,166 @@ class TestCatalog(unittest.TestCase):
                                 "per-number provenance lost")
 
 
+class TestBuildCatalogRules(unittest.TestCase):
+    """build_catalog.convert() on small synthetic inputs - no network, no files.
+
+    Pins the 2026-12 rules: one device per catalog, an explicit gate list with
+    per-kernel results kept out of the tally, and a derived Vulkan speedup that
+    stays None when either side is missing.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import build_catalog
+        cls.bc = build_catalog
+
+    @staticmethod
+    def model(name, device="strix-halo", gates=None, vulkan=None, decode=(120.0, 100.0, 1.2)):
+        loom, base, sp = decode
+        m = {
+            "name": name, "repo": f"loom-fun/{name}-loom",
+            "performance": {
+                "devlab": {
+                    "date": "2026-12-01",
+                    "source": {"kind": "devlab", "url": f"https://example.invalid/{name}"},
+                    "metrics": {"decode": {"loom": loom, "llamacpp": base, "speedup": sp}},
+                },
+            },
+            "gates": {"status": gates or {}},
+        }
+        if device is not None:
+            m["primary_device"] = device
+        if vulkan is not None:
+            m["performance"]["baselines"] = {"vulkan": {
+                "version": "llamacpp-vulkan/b0", "date": "2026-11-13",
+                "source": {"url": "https://example.invalid/vk"},
+                "metrics": {"decode": {"llamacpp": vulkan}}}}
+        return m
+
+    def convert(self, *models, device="strix-halo"):
+        return self.bc.convert({"generated": "2026-12-11", "models": list(models),
+                                "gpus": [{"id": "strix-halo", "name": "Strix Halo"}]},
+                               device=device)
+
+    def test_other_primary_device_is_excluded(self):
+        out = self.convert(self.model("a"), self.model("b", device="radeon-r9700"))
+        self.assertEqual([m["name"] for m in out["models"]], ["a"])
+        self.assertEqual(out["model_count"], 1)
+        self.assertEqual(out["excluded_other_device"][0]["name"], "b")
+        self.assertEqual(out["excluded_other_device"][0]["primary_device"], "radeon-r9700")
+
+    def test_missing_primary_device_means_strix_halo(self):
+        """Pre-2026-12 snapshots have no primary_device and were Strix-only."""
+        out = self.convert(self.model("legacy", device=None))
+        self.assertEqual(out["model_count"], 1)
+        self.assertEqual(self.convert(self.model("legacy", device=None),
+                                      device="radeon-r9700")["model_count"], 0)
+
+    def test_device_flag_selects_the_other_device(self):
+        out = self.convert(self.model("a"), self.model("b", device="radeon-r9700"),
+                           device="radeon-r9700")
+        self.assertEqual([m["name"] for m in out["models"]], ["b"])
+
+    def test_kernel_results_are_detail_not_tally(self):
+        gates = {"golden": "pass", "kernel_tests": "fail",
+                 "kernel:moe_gemm": "fail", "kernel:a": "pass", "kernel:b": "pass"}
+        out = self.convert(self.model("a", gates=gates))
+        self.assertEqual(out["gate_tally"], {"pass": 1, "fail": 1})
+        m = out["models"][0]
+        self.assertNotIn("kernel:moe_gemm", m["gates"]["status"])
+        self.assertEqual(m["gates"]["kernel_detail"],
+                         {"pass": 2, "fail": 1, "other": 0, "failed": ["moe_gemm"]})
+        self.assertEqual(out["gate_failures"],
+                         [{"model": "a", "gate": "kernel_tests", "kernels": ["moe_gemm"]}])
+        self.assertEqual(out["kernel_fail_models"], ["a"])
+
+    def test_unlisted_gate_is_reported_not_counted(self):
+        out = self.convert(self.model("a", gates={"golden": "pass", "brand_new": "fail"}))
+        self.assertEqual(out["gate_tally"], {"pass": 1})
+        self.assertEqual(out["gate_keys_unlisted"], ["brand_new"])
+        self.assertEqual(out["gate_failures"], [])
+
+    def test_failures_are_listed(self):
+        out = self.convert(self.model("a", gates={"logits": "fail", "sampling": "pass"}),
+                           self.model("b", gates={"vision": "fail"}))
+        self.assertEqual(sorted((f["model"], f["gate"]) for f in out["gate_failures"]),
+                         [("a", "logits"), ("b", "vision")])
+
+    def test_vulkan_speedup_is_derived_and_missing_stays_none(self):
+        out = self.convert(self.model("a", vulkan=80.0), self.model("b"))
+        a = next(m for m in out["models"] if m["name"] == "a")
+        b = next(m for m in out["models"] if m["name"] == "b")
+        self.assertEqual(a["vulkan"]["metrics"]["decode"]["speedup"], 1.5)   # 120 / 80
+        self.assertIsNone(a["vulkan"]["metrics"]["prefill_32k"]["speedup"])
+        self.assertIsNone(b["vulkan"], "no published Vulkan baseline must stay None")
+        self.assertEqual(out["spread_vulkan"]["decode"]["n"], 1)
+        # ROCm stays the published speedup, untouched by the Vulkan derivation
+        self.assertEqual(a["metrics"]["decode"]["speedup"], 1.2)
+
+
+    def test_models_without_ci_link_are_excluded(self):
+        """Top-level-only numbers from a "local" run have no CI link: left out, named."""
+        local = {
+            "name": "local", "primary_device": "strix-halo",
+            "performance": {
+                "date": "2026-12-03",
+                "source": {"kind": "local", "run": None, "url": None},
+                "metrics": {"decode": {"loom": 300.0, "llamacpp": 100.0, "speedup": 3.0}},
+            },
+            "gates": {"status": {}},
+        }
+        out = self.convert(self.model("ci"), local)
+        self.assertEqual(out["spread"]["decode"]["n"], 1)
+        self.assertEqual(out["spread"]["decode"]["median"], 1.2)
+        self.assertEqual([m["name"] for m in out["models"]], ["ci"])
+        self.assertEqual(out["model_count"], 1)
+        self.assertEqual(out["excluded_no_ci"],
+                         [{"name": "local", "repo": None, "kind": "local", "date": "2026-12-03"}])
+
+    def test_model_with_no_numbers_is_kept(self):
+        """No numbers at all is "no data yet", not a missing CI link: kept."""
+        empty = {"name": "empty", "primary_device": "strix-halo", "gates": {"status": {}}}
+        out = self.convert(self.model("ci"), empty)
+        self.assertEqual(sorted(m["name"] for m in out["models"]), ["ci", "empty"])
+        self.assertEqual(out["excluded_no_ci"], [])
+
+
+class TestCatalogInvariants(unittest.TestCase):
+    """The built data/catalog.json obeys the same rules."""
+
+    @classmethod
+    def setUpClass(cls):
+        path = ROOT / "data" / "catalog.json"
+        if not path.exists():
+            raise unittest.SkipTest("data/catalog.json not built")
+        cls.cat = json.loads(path.read_text(encoding="utf-8"))
+        if "device" not in cls.cat:
+            raise unittest.SkipTest("catalog predates the device filter")
+
+    def test_single_device(self):
+        excluded = {e["name"] for e in self.cat["excluded_other_device"]}
+        self.assertFalse(excluded & {m["name"] for m in self.cat["models"]})
+        self.assertEqual(self.cat["device"]["id"], "strix-halo")
+
+    def test_tally_counts_only_listed_gates(self):
+        listed = set(self.cat["gate_labels"])
+        n = 0
+        for m in self.cat["models"]:
+            self.assertTrue(set(m["gates"]["status"]) <= listed, m["name"])
+            self.assertFalse(any(g.startswith("kernel:") for g in m["gates"]["status"]))
+            n += len(m["gates"]["status"])
+        self.assertEqual(sum(self.cat["gate_tally"].values()), n)
+        self.assertEqual(self.cat["gate_tally"].get("fail", 0),
+                         len(self.cat["gate_failures"]))
+
+    def test_every_measured_model_is_ci_linked(self):
+        for m in self.cat["models"]:
+            if m["measured_workloads"]:
+                self.assertTrue(any(v["origin"] == "devlab" for v in m["metrics"].values()),
+                                f"{m['name']} has numbers but no CI-linked run")
+
+
 class TestServerModes(unittest.TestCase):
     """Mode detection and the live path, against the stub."""
 
