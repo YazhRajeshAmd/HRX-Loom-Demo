@@ -46,6 +46,18 @@ function median(sorted) {
   return n % 2 ? sorted[h] : (sorted[h - 1] + sorted[h]) / 2;
 }
 
+/* ---------------- presentation mode ---------------- */
+/* ?present=1, or press P, for a large display: bigger type and higher contrast
+   (see "presentation mode" in styles.css). Purely visual; no data changes. */
+if (new URLSearchParams(location.search).get("present") === "1")
+  document.body.classList.add("present");
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "p" && e.key !== "P") return;
+  if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest("input, select, textarea")) return;
+  document.body.classList.toggle("present");
+  if ($("#screen-evidence").classList.contains("is-active")) { drawStrip(); sizeBoard(); }
+});
+
 /* ---------------- tabs ---------------- */
 $$(".tab").forEach((t) => {
   t.addEventListener("click", () => {
@@ -129,7 +141,7 @@ function renderProvenance() {
         `latency p50/p99 and output rate.</p>`;
   } else {
     $("#provText").innerHTML =
-      `No <code>loom-serve</code> on <code title="${STATUS.loom_serve_url}">${serverLabel(STATUS.loom_serve_url)}</code>` +
+      `No answer from <code title="${STATUS.loom_serve_url}">${serverLabel(STATUS.loom_serve_url)}</code>` +
       (STATUS.reason ? ` (${STATUS.reason})` : "") +
       `. Every figure shown is <b>published loom-fun data</b> from ` +
       `${CATALOG.generated} — nothing here was measured on this machine.`;

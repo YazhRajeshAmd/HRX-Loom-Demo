@@ -154,7 +154,9 @@ select,input[type=number]{
 }
 
 /* ---------- commands ---------- */
-.cmds{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;padding:16px}
+/* minmax(0,1fr), not 1fr: a 1fr track will not shrink below its min-content width,
+   so the long fetch URL pushed the SERVE card out of the panel above ~1320px. */
+.cmds{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;padding:16px}
 @media(max-width:980px){.cmds{grid-template-columns:1fr}}
 .cmd-n{
   font-family:var(--mono);font-size:11px;text-transform:uppercase;
@@ -164,7 +166,7 @@ select,input[type=number]{
   margin:0 0 8px;padding:10px 11px;background:var(--bg);
   border:1px solid var(--line);border-radius:5px;overflow-x:auto;
 }
-.cmd code{background:none;padding:0;color:var(--ink);font-size:12.5px;white-space:pre}
+.cmd code{background:none;padding:0;color:var(--ink);font-size:12.5px;white-space:pre-wrap;overflow-wrap:anywhere}
 .cmd .p{color:var(--ink-3)}
 .cmd .s{color:var(--warn)}
 .cmd p{margin:0;font-size:12.5px;color:var(--ink-2)}
@@ -317,3 +319,60 @@ footer{
   border-top:1px solid var(--line);display:flex;justify-content:space-between;
   gap:14px;flex-wrap:wrap;font-size:12px;color:var(--ink-3);
 }
+
+/* ---------- presentation mode: ?present=1, or press P ----------
+   For a large display or a projected hall. Same palette, tabs, layout and
+   content; larger type, a 13px floor on secondary text, higher-contrast
+   greys, and the page scaled up to fill wide screens. No data changes. */
+body.present{
+  --ink-2:#b4c2d3;   /* 9.6:1 on --panel, was 7.9:1 */
+  --ink-3:#93a4b8;   /* 6.9:1 on --panel, was 4.1:1 */
+  --line-2:#3d4e64;
+  font-size:17px;
+}
+@media(min-width:1600px){body.present{zoom:1.2}}
+@media(min-width:1880px){body.present{zoom:1.35}}
+@media(min-width:2500px){body.present{zoom:1.8}}
+@media(min-width:3600px){body.present{zoom:2.7}}
+
+/* headings and lead copy */
+.present .brand h1{font-size:26px}
+.present .brand p{font-size:16px}
+.present .tab{font-size:16px;padding:10px 18px}
+.present .tab b{font-size:13px;color:var(--ink-3)}
+.present .tab.is-active b{color:var(--accent)}
+.present .screen-head{max-width:980px}
+.present .screen-head h2{font-size:32px}
+.present .screen-head p{font-size:17.5px;line-height:1.5}
+.present .stage h3{font-size:20px}
+.present .stat-v{font-size:36px}
+
+/* body copy: 15px floor */
+.present .prov-text,
+.present .panel-lede,.present .caveat,.present .pipe-note,
+.present .pipe-box,.present .tgt,.present .kv,.present .cmd p,
+.present .stage p,.present .stage-out,.present .skills li,
+.present .board,.present .live-result,
+.present .cmp li,.present .gaps li,.present .gate-nm,.present .gate-tally{font-size:15px}
+.present .cmd code,.present .quote code,.present .skills b{font-size:14px}
+
+/* labels, captions, mono chrome: 13px floor (was 10.5-12px) */
+.present .prov-note,.present .prov-mode,.present .panel-head,.present .badge,
+.present .cmd-n,.present .stage-n,.present .stage-script,.present .stat-l,
+.present .board th,.present .board .ev a,.present .board .cov,.present .board .rg,
+.present .board-hint,.present .gate-ct,.present .live-controls label,
+.present .desc-pick label,.present footer,
+.present select,.present input[type=number],.present .btn{font-size:13px}
+.present .stage-n{width:28px;height:28px}
+.present .gate-bar{height:6px}
+
+/* strip chart: bigger labels and dots; hover titles cannot reach a hall */
+.present .ax-txt{font-size:12.5px}
+.present .row-lbl{font-size:13px}
+.present .dot{r:4.5px}
+.present .med-tick{stroke-width:3}
+
+/* compile path: drop the file-format sub-labels (ELF, HSACO, SPIR-V, .loombc).
+   The five target names carry the point at a distance. */
+.present .pipe-box small,.present .pipe-sub,.present .pipe-swap,.present .tgt span{display:none}
+.present .pipe-col{gap:10px}
