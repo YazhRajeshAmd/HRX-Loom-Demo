@@ -6,20 +6,36 @@
    0 and never as 1.0. "No evidence" and "parity with llama.cpp" are different
    claims and the UI must not conflate them. */
 
+/* The skills table in the loom-skills README, as of 2026-12-11. loom-fleet
+   merged the former loom-org and loom-improve. */
 const SKILLS = [
-  ["loom",          "choose the workflow, apply shared operating rules"],
-  ["loom-setup",    "install Loom, fetch catalog models, manage GPU/NPU servers"],
-  ["loom-demo-ui",  "browser playground for chat, audio, images, embeddings"],
-  ["loom-port-llm", "turn a GGUF into a runnable Loom package"],
-  ["loom-roofline", "estimate the limit, choose targets and a budget"],
-  ["loom-optimize", "improve speed while checking correctness"],
-  ["loom-benchmark","validate, measure against llama.cpp, generate reports"],
-  ["loom-improve",  "improve and evaluate the skills themselves"],
-  ["loom-org",      "port, publish and maintain a collection on Hugging Face"],
+  ["loom",           "choose the workflow, apply shared operating rules"],
+  ["loom-setup",     "install Loom, fetch catalog models, manage GPU or NPU servers"],
+  ["loom-demo-ui",   "browser playground for chat, audio, images and embeddings"],
+  ["loom-port-llm",  "turn a GGUF model into a runnable Loom package"],
+  ["loom-port-image","port a diffusers text-to-image model, check it against diffusers"],
+  ["loom-roofline",  "estimate the limit, choose targets and a budget"],
+  ["loom-optimize",  "improve a port's speed while checking correctness"],
+  ["loom-benchmark", "validate, measure against llama.cpp, generate reports"],
+  ["loom-fleet",     "fixes, campaigns, publishing, evaluating the skills themselves"],
+  ["loom-migrate",   "move packages, cards and skills to a new hrx-loom SDK"],
+  ["loom-kb",        "find the knowledge for a model, GPU and task"],
 ];
+const NUM_WORDS = ["zero","one","two","three","four","five","six","seven","eight","nine",
+                   "ten","eleven","twelve","thirteen","fourteen","fifteen"];
 
 let CATALOG = null;
 let STATUS = null;
+/* Strip-chart baseline: "rocm" (the catalog's own published speedup, primary)
+   or "vulkan" (Loom / the published llama.cpp Vulkan baseline, derived here). */
+let BASE = "rocm";
+
+/* Speedup for one model and workload against the selected baseline. */
+function speedupFor(m, w, base = BASE) {
+  if (base === "vulkan")
+    return m.vulkan ? m.vulkan.metrics[w].speedup : null;
+  return m.metrics[w].speedup;
+}
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => Array.from(document.querySelectorAll(s));
@@ -38,7 +54,17 @@ const num = (v) =>
    is not comparable with a full one, so partial rows are listed but not ranked. */
 const coverage = (m) =>
   CATALOG.workloads.filter((w) => m.metrics[w].speedup !== null && m.metrics[w].speedup !== undefined).length;
-const isFull = (m) => m.geomean_speedup !== null && coverage(m) === CATALOG.workloads.length;
+/* CI-backed = the numbers carry devlab provenance (a GitHub Actions run).
+   build_catalog.py already leaves out models with no CI-linked run
+   (excluded_no_ci); this guard keeps the rule if an older catalog is loaded. */
+const isCI = (m) => CATALOG.workloads.some((w) => m.metrics[w].origin === "devlab");
+const isFull = (m) => m.geomean_speedup !== null && coverage(m) === CATALOG.workloads.length && isCI(m);
+
+/* Several packages can share a display name (e.g. quant variants): add the repo. */
+function displayName(m) {
+  const dup = CATALOG.models.filter((x) => x.name === m.name).length > 1;
+  return dup && m.repo ? `${m.name} <span class="faint">(${m.repo.split("/").pop()})</span>` : m.name;
+}
 
 /* Same rule as Python's statistics.median, so chart and tiles agree. */
 function median(sorted) {
@@ -79,6 +105,7 @@ async function boot() {
   }
 
   renderProvenance();
+  renderCatalogFacts();
   renderSkills();
   renderDescriptor();
   renderStats();
@@ -87,8 +114,9 @@ async function boot() {
   drawStrip();
 
   $("#footMeta").textContent =
-    `catalog published ${CATALOG.generated} · ${CATALOG.model_count} models · ` +
-    `llama.cpp ROCm baseline`;
+    `catalog published ${CATALOG.generated} · ${CATALOG.model_count} models` +
+    (CATALOG.device && CATALOG.device.name ? ` on ${CATALOG.device.name}` : "") +
+    ` · llama.cpp ROCm baseline (Vulkan where published)`;
 }
 
 /* ---------------- provenance bar ---------------- */
@@ -170,8 +198,34 @@ function paintDescriptor(m) {
     .join("");
 }
 
+/* ---------------- catalog facts shown in copy ---------------- */
+/* Counts and dates come from the catalog, never typed into the HTML, so a
+   refresh cannot leave a stale "51" or "2026-11-13" behind. */
+function renderCatalogFacts() {
+  $$(".js-model-count").forEach((e) => (e.textContent = CATALOG.model_count));
+  $$(".js-cat-date").forEach((e) => (e.textContent = CATALOG.generated || "—"));
+  const d = CATALOG.evidence_dates;
+  if ($("#evDates")) $("#evDates").textContent = d ? `${d.min} to ${d.max}` : "—";
+  const ex = CATALOG.excluded_other_device || [];
+  if ($("#exclNote")) $("#exclNote").textContent = ex.length
+    ? `${ex.length} catalog ${ex.length === 1 ? "model is" : "models are"} measured on another GPU ` +
+      `(${ex.map((e) => e.name).join(", ")}) and ${ex.length === 1 ? "is" : "are"} left out of these figures.`
+    : "";
+  const nc = CATALOG.excluded_no_ci || [];
+  if ($("#noCiNote")) $("#noCiNote").textContent = nc.length
+    ? `${nc.length} ${nc.length === 1 ? "model has" : "models have"} numbers only from a local run ` +
+      `with no CI link (${nc.map((e) => CATALOG.models.some((m) => m.name === e.name) && e.repo
+        ? `${e.name} (${e.repo.split("/").pop()})` : e.name).join(", ")}) and ${nc.length === 1 ? "is" : "are"} ` +
+      `left out until a CI-linked run is published.`
+    : "";
+  const vb = Object.entries(CATALOG.vulkan_builds || {}).sort((a, b) => b[1] - a[1]);
+  if ($("#vkBuild")) $("#vkBuild").textContent = vb.length ? vb[0][0] : "not published";
+}
+
 /* ---------------- 02 skills ---------------- */
 function renderSkills() {
+  $("#skillHead").textContent = `${NUM_WORDS[SKILLS.length] || SKILLS.length} skills`;
+  $("#skillCountWord").textContent = NUM_WORDS[SKILLS.length] || String(SKILLS.length);
   $("#skillList").innerHTML = SKILLS
     .map(([n, d]) => `<li><b>${n}</b><span>${d}</span></li>`)
     .join("");
@@ -184,26 +238,37 @@ function renderStats() {
   const full = CATALOG.models.filter(isFull);
   const partial = CATALOG.models.length - full.length;
   const nW = CATALOG.workloads.length;
-  const anySlow = CATALOG.models.filter((m) => m.regressions.length > 0).length;
+  const anySlow = CATALOG.models.filter((m) => isCI(m) && m.regressions.length > 0).length;
+  const noData = CATALOG.models.filter((m) => m.measured_workloads === 0).length;
 
+  const vk = CATALOG.spread_vulkan || {};
+  const vkLine = (s) => s ? `<br>vs Vulkan: ${fmt(s.median, 2, "×")} (derived)` : "";
   const stats = [
-    [CATALOG.model_count, "models ported<br>18 architectures"],
-    ["3–4", "days for the first 50 ports<br><a href=\"https://www.phoronix.com/news/AMD-HRX-Loom-Experiment\" target=\"_blank\" rel=\"noopener\">as reported</a>, not measured here"],
-    [p32 ? fmt(p32.median, 2, "×") : "—", "median prefill @32k<br>vs llama.cpp ROCm"],
-    [dec ? fmt(dec.median, 2, "×") : "—", "median decode<br>vs llama.cpp ROCm"],
-    [anySlow, "ports with ≥1 workload<br>still slower than llama.cpp"],
+    [CATALOG.model_count, `models in the Strix Halo catalog<br>as of ${CATALOG.generated}`],
+    ["3–4", "days for the first 50 ports (18 architectures)<br><a href=\"https://www.phoronix.com/news/AMD-HRX-Loom-Experiment\" target=\"_blank\" rel=\"noopener\">as reported</a>, not measured here"],
+    [p32 ? fmt(p32.median, 2, "×") : "—", "median prefill @32k<br>vs llama.cpp ROCm" + vkLine(vk.prefill_32k)],
+    [dec ? fmt(dec.median, 2, "×") : "—", "median decode<br>vs llama.cpp ROCm" + vkLine(vk.decode)],
+    [anySlow, "ports with ≥1 workload<br>still slower than llama.cpp ROCm"],
   ];
   $("#statRow").innerHTML = stats
     .map(([v, l]) => `<div class="stat"><div class="stat-v">${v}</div><div class="stat-l">${l}</div></div>`)
     .join("");
 
+  const ex = CATALOG.excluded_other_device || [];
+  const nc = CATALOG.excluded_no_ci || [];
   $("#evidenceLede").innerHTML =
     `Published results from the loom-fun catalog (${CATALOG.generated}), measured on Strix Halo ` +
-    `against llama.cpp ROCm. ${full.length} of ${CATALOG.model_count} ports have results for all ` +
+    `against llama.cpp ROCm. ${full.length} of ${CATALOG.model_count} ports have CI-linked results for all ` +
     `${nW} workloads` +
-    (partial ? `; the other ${partial} ${partial === 1 ? "is" : "are"} listed unranked with their coverage` : "") +
+    (partial ? `; the other ${partial} ${partial === 1 ? "is" : "are"} listed unranked` +
+      (noData ? ` (${noData} with no published numbers yet)` : "") : "") +
     `. Speedups above 1.0 favour Loom; below 1.0 llama.cpp is still faster — ` +
-    `<b>both directions are shown</b>, because a benchmark page with no losses is not evidence.`;
+    `<b>both directions are shown</b>, because a benchmark page with no losses is not evidence. ` +
+    `ROCm is the primary comparison; "vs Vulkan" divides Loom by the catalog's separately published ` +
+    `llama.cpp Vulkan baseline.` +
+    (ex.length ? ` ${ex.length} ${ex.length === 1 ? "model" : "models"} measured on another GPU ` +
+                 `${ex.length === 1 ? "is" : "are"} not included` +
+                 (nc.length ? `, nor ${nc.length} with no CI-linked run yet` : "") + "." : "");
 }
 
 /* ---------------- 03 strip chart ---------------- */
@@ -244,12 +309,13 @@ function drawStrip() {
 
     const vals = [];
     CATALOG.models.forEach((m) => {
-      const sp = m.metrics[w].speedup;
+      if (m.metrics[w].origin !== "devlab") return;      // no CI link: listed, not charted
+      const sp = speedupFor(m, w);
       if (sp === null || sp === undefined) return;   // absent stays absent
       vals.push(sp);
       const slow = sp < 1.0;
       const jitter = ((m.name.length * 7 + i * 13) % 11) - 5;   // deterministic
-      svg += `<circle class="dot${slow ? " slow" : ""}" cx="${x(sp).toFixed(1)}" cy="${(y + jitter * 0.9).toFixed(1)}" r="3.4"><title>${m.name} — ${sp}×</title></circle>`;
+      svg += `<circle class="dot${slow ? " slow" : ""}" cx="${x(sp).toFixed(1)}" cy="${(y + jitter * 0.9).toFixed(1)}" r="3.4"><title>${m.name} — ${sp}× vs llama.cpp ${BASE === "vulkan" ? "Vulkan" : "ROCm"}</title></circle>`;
     });
 
     if (vals.length) {
@@ -262,6 +328,20 @@ function drawStrip() {
   svg += `</svg>`;
   host.innerHTML = svg;
 }
+
+/* Baseline toggle. ROCm is the default and the catalog's own published figure. */
+$$(".base-btn").forEach((b) => {
+  b.addEventListener("click", () => {
+    BASE = b.dataset.base;
+    $$(".base-btn").forEach((x) => x.classList.toggle("is-active", x === b));
+    $("#stripBaseLabel").textContent = BASE === "vulkan" ? "Vulkan" : "ROCm";
+    $("#stripNote").textContent = BASE === "vulkan"
+      ? "Loom ÷ published llama.cpp Vulkan baseline (separate runs; computed by this demo) · " +
+        "tick = median · hollow = llama.cpp Vulkan faster"
+      : "catalog's published speedup vs llama.cpp ROCm · tick = median · hollow = llama.cpp faster";
+    drawStrip();
+  });
+});
 
 window.addEventListener("resize", () => {
   if ($("#screen-evidence").classList.contains("is-active")) { drawStrip(); sizeBoard(); }
@@ -289,7 +369,7 @@ function renderBoard() {
       : "—";
     return `<tr>
       <td class="rk">${full ? ++rank : "—"}</td>
-      <td class="nm">${m.name}${full ? "" : ` <span class="cov" title="results for ${cov} of ${nW} workloads; not ranked">${cov}/${nW}</span>`}</td>
+      <td class="nm">${displayName(m)}${full || (cov === nW) ? "" : ` <span class="cov" title="results for ${cov} of ${nW} workloads; not ranked">${cov}/${nW}</span>`}</td>
       <td class="sp${geo !== null && geo < 1 ? " slow" : ""}">${fmt(geo, 2, "×")}</td>
       <td class="sp${p32 !== null && p32 < 1 ? " slow" : ""}">${fmt(p32, 2, "×")}</td>
       <td class="sp${dec !== null && dec < 1 ? " slow" : ""}">${fmt(dec, 2, "×")}</td>
@@ -323,9 +403,9 @@ function sizeBoard() {
 
 /* ---------------- 04 gates ---------------- */
 function renderGates() {
-  const names = Object.keys(CATALOG.gate_labels);
+  const labels = CATALOG.gate_labels;
   const counts = {};
-  names.forEach((g) => (counts[g] = { pass: 0, "n/a": 0, unknown: 0, fail: 0, total: 0 }));
+  Object.keys(labels).forEach((g) => (counts[g] = { pass: 0, "n/a": 0, unknown: 0, fail: 0, total: 0 }));
 
   CATALOG.models.forEach((m) => {
     Object.entries(m.gates.status || {}).forEach(([g, s]) => {
@@ -339,33 +419,58 @@ function renderGates() {
   // look like a full pass. Gates with no pass/fail/unknown anywhere are omitted.
   const N = CATALOG.model_count;
   const ran = (c) => c.pass + c.unknown + (c.fail || 0);
-  const omitted = names.filter((g) => ran(counts[g]) === 0).map((g) => CATALOG.gate_labels[g]);
-  $("#gateGrid").innerHTML = names
-    .filter((g) => ran(counts[g]) > 0)
-    .map((g) => {
-      const c = counts[g], t = N;
-      const notRun = Math.max(0, N - c.total);
-      const pc = (n) => ((n / t) * 100).toFixed(1) + "%";
-      return `<div class="gate">
-        <div class="gate-nm">${CATALOG.gate_labels[g]}</div>
-        <div class="gate-bar">
-          <i class="g-pass" style="width:${pc(c.pass)}"></i>
-          <i class="g-unk"  style="width:${pc(c.unknown + (c.fail || 0))}"></i>
-          <i class="g-na"   style="width:${pc(c["n/a"])}"></i>
-        </div>
-        <div class="gate-ct">${c.pass} pass${c["n/a"] ? ` · ${c["n/a"]} n/a` : ""}${c.unknown ? ` · ${c.unknown} unknown` : ""}${c.fail ? ` · ${c.fail} fail` : ""}${notRun ? ` · ${notRun} not run` : ""}</div>
-      </div>`;
-    }).join("");
+  const label = (g) => labels[g] || g;
+  const groups = CATALOG.gate_groups || { documented: Object.keys(labels), additional: [] };
+  const omitted = Object.keys(labels).filter((g) => ran(counts[g]) === 0).map(label);
+  const pc = (n) => ((n / N) * 100).toFixed(1) + "%";
+  const tile = (g) => {
+    const c = counts[g];
+    const notRun = Math.max(0, N - c.total);
+    return `<div class="gate${c.fail ? " has-fail" : ""}">
+      <div class="gate-nm">${label(g)}</div>
+      <div class="gate-bar">
+        <i class="g-pass" style="width:${pc(c.pass)}"></i>
+        <i class="g-fail" style="width:${pc(c.fail || 0)}"></i>
+        <i class="g-unk"  style="width:${pc(c.unknown)}"></i>
+        <i class="g-na"   style="width:${pc(c["n/a"])}"></i>
+      </div>
+      <div class="gate-ct">${c.pass} pass${c.fail ? ` · <b class="g-fail-t">${c.fail} fail</b>` : ""}${c["n/a"] ? ` · ${c["n/a"]} n/a` : ""}${c.unknown ? ` · ${c.unknown} unknown` : ""}${notRun ? ` · ${notRun} not run` : ""}</div>
+    </div>`;
+  };
+  const grid = (keys) => keys.filter((g) => counts[g] && ran(counts[g]) > 0).map(tile).join("");
+  $("#gateGrid").innerHTML = grid(groups.documented);
+  const extra = grid(groups.additional);
+  $("#gateGridExtra").innerHTML = extra;
+  $("#gateGridExtra").previousElementSibling.style.display = extra ? "" : "none";
+
+  // Every failing result, by model. Never summarised away.
+  const fails = CATALOG.gate_failures || [];
+  const byModel = {};
+  fails.forEach((f) => {
+    (byModel[f.model] = byModel[f.model] || []).push(
+      label(f.gate) + (f.kernels && f.kernels.length ? ` (${f.kernels.join(", ")})` : ""));
+  });
+  const fm = Object.keys(byModel);
+  $("#gateFails").innerHTML = fm.length
+    ? `<p class="gate-fails-h"><b>${fails.length} failing ${fails.length === 1 ? "result" : "results"}</b> ` +
+      `across ${fm.length} ${fm.length === 1 ? "model" : "models"}:</p><ul>` +
+      fm.map((n) => `<li><b>${n}</b>: ${byModel[n].join(", ")}</li>`).join("") + `</ul>`
+    : "";
+
+  const kd = CATALOG.models.map((m) => m.gates.kernel_detail).filter(Boolean);
+  const kPass = kd.reduce((a, k) => a + k.pass, 0), kFail = kd.reduce((a, k) => a + k.fail, 0);
 
   const t = CATALOG.gate_tally;
   const total = Object.values(t).reduce((a, b) => a + b, 0);
   $("#gateMeta").textContent = `${CATALOG.model_count} models · ${total} gate results`;
   $("#gateTally").innerHTML =
-    `Across the catalog: <b>${t.pass || 0} pass</b>, ${t["n/a"] || 0} not applicable, ` +
-    `${t.unknown || 0} unknown, <b>${t.fail || 0} fail</b>. ` +
+    `Across the catalog: <b>${t.pass || 0} pass</b>, <b>${t.fail || 0} fail</b>, ` +
+    `${t["n/a"] || 0} not applicable, ${t.unknown || 0} unknown. ` +
     `"Not applicable" dominates where a model has no vision, no drafter or no thinking mode — ` +
     `it is not a silent failure, but it is also not evidence of correctness for a feature the ` +
     `model does not have. Bars are out of all ${N} models; "not run" means no result was published.` +
+    (kd.length ? ` Per-kernel checks (${kPass + kFail} results across ${kd.length} models, ${kFail} failing) ` +
+                 `are the detail behind "kernel tests" and are not counted separately.` : "") +
     (omitted.length ? ` Omitted (no model has a pass, fail or unknown result): ${omitted.join(", ")}.` : "");
 }
 

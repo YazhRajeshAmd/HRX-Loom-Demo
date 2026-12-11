@@ -99,9 +99,10 @@
       </div>
       <div class="cmd">
         <div class="cmd-n">fetch</div>
-        <pre><code><span class="p">$</span> loom-fetch --preset=chat --output=<span class="s">&lt;dir&gt;</span> https://huggingface.co/loom-fun/<span class="s">&lt;pkg&gt;</span>/resolve/main/model.json</code></pre>
-        <p>Pulls the package and the upstream GGUF from its original repo, verifying sha256.
-           The GGUF is never re-hosted.</p>
+        <pre><code><span class="p">$</span> loom-fetch huggingface:loom-fun/<span class="s">&lt;pkg&gt;</span>:chat --output=<span class="s">&lt;dir&gt;</span></code></pre>
+        <p>Pulls the package (<code>chat</code> is the Strix Halo preset) and the upstream GGUF
+           from its original repo, verifying sha256. The GGUF is never re-hosted.
+           This form needs hrx-loom 0.2.0 or later.</p>
       </div>
       <div class="cmd">
         <div class="cmd-n">serve</div>
@@ -117,7 +118,7 @@
 <section class="screen" id="screen-loop">
   <div class="screen-head">
     <h2>The port is driven by an agent, and it has to show its work.</h2>
-    <p><code>loom-skills</code> gives a coding agent nine skills and a four-stage loop. The
+    <p><code>loom-skills</code> gives a coding agent <span id="skillCountWord">eleven</span> skills and a four-stage loop. The
        interesting part for us is not that an agent writes kernels — it is that the loop
        refuses to report a number that has no evidence behind it.</p>
   </div>
@@ -167,10 +168,11 @@
         <code>&gt; /loom … until decode is 50% faster than llama.cpp.</code>
         <code>&gt; /loom … for 3 hours.</code>
       </div>
-      <p class="caveat">The agent runs unattended except to accept a gated model's licence.</p>
+      <p class="caveat">The agent runs unattended except to accept a gated model's licence or to
+        approve an executable from another source.</p>
     </div>
     <div class="panel">
-      <div class="panel-head"><span>nine skills</span><span class="faint">loom-fun/loom-skills</span></div>
+      <div class="panel-head"><span id="skillHead">skills</span><span class="faint">loom-fun/loom-skills README, as of 2026-12-11</span></div>
       <ul class="skills" id="skillList"></ul>
     </div>
   </div>
@@ -179,7 +181,7 @@
 <!-- ================= 03 EVIDENCE ================= -->
 <section class="screen" id="screen-evidence">
   <div class="screen-head">
-    <h2>51 ports, nine workloads, every number traceable to a CI run.</h2>
+    <h2><span class="js-model-count">—</span> ports, nine workloads, every charted number traceable to a CI run.</h2>
     <p id="evidenceLede">Published results from the loom-fun catalog, measured on Strix Halo
        against llama.cpp ROCm. Speedups above 1.0 favour Loom; below 1.0 llama.cpp is still
        faster. Both directions are shown — the regressions are the point of a credible port.</p>
@@ -189,15 +191,18 @@
 
   <div class="panel">
     <div class="panel-head">
-      <span>speedup by workload · log scale, centred on parity</span>
-      <span class="faint">tick = median · hollow = llama.cpp faster</span>
+      <span>speedup by workload vs llama.cpp <span id="stripBaseLabel">ROCm</span> · log scale, centred on parity</span>
+      <span class="base-toggle" role="group" aria-label="llama.cpp baseline">
+        <button class="base-btn is-active" data-base="rocm">vs ROCm</button><button class="base-btn" data-base="vulkan">vs Vulkan</button>
+      </span>
     </div>
+    <p class="chart-note" id="stripNote">tick = median · hollow = llama.cpp faster</p>
     <div id="stripChart" class="chart"></div>
   </div>
 
   <div class="grid-2">
     <div class="panel">
-      <div class="panel-head"><span>leaderboard</span><span class="faint">geometric mean across 9 workloads · ranked only with full coverage</span></div>
+      <div class="panel-head"><span>leaderboard</span><span class="faint">geometric mean across 9 workloads · ranked only with full coverage and a CI link</span></div>
       <div class="board-wrap" id="boardWrap"><table class="board" id="board"></table></div>
       <p class="board-hint" id="boardHint"></p>
     </div>
@@ -228,7 +233,7 @@
     <h2>The bottleneck that moved.</h2>
     <p>Fifty models across eighteen architectures in three to four days, as
        <a href="https://www.phoronix.com/news/AMD-HRX-Loom-Experiment" target="_blank" rel="noopener">reported by Phoronix</a>
-       (the published catalog has since grown to 51). That timeline is the project's account, not
+       (the published Strix Halo catalog lists <span class="js-model-count">—</span> as of <span class="js-cat-date">—</span>). That timeline is the project's account, not
        something this demo measured. The number worth arguing about internally is not the speedup — it is the elapsed time, and what it
        implies about who is allowed to add a model.</p>
   </div>
@@ -258,9 +263,17 @@
 
   <div class="panel">
     <div class="panel-head"><span>validation gates across the catalog</span><span class="faint" id="gateMeta"></span></div>
-    <p class="panel-lede">A port is only as good as what it is checked against. Each package is
-      graded on up to thirteen gates, most comparing generated tokens directly with llama.cpp.</p>
+    <p class="panel-lede">A port is only as good as what it is checked against. The
+      <a href="https://github.com/loom-fun/loom-skills#program-validation" target="_blank" rel="noopener">loom-skills README</a>
+      documents seven validation gates, most comparing generated tokens directly with llama.cpp; its
+      reference comparison is recorded as two checks (<code>golden</code>, <code>compare</code>), so
+      it shows as eight tiles. The published catalog records further checks per package (kernel tests, logits, smoke tests).
+      All of them are counted below, <b>failures included</b>.</p>
+    <h4 class="gate-group">Gates documented in loom-skills (7 gates, 8 catalog checks)</h4>
     <div class="gate-grid" id="gateGrid"></div>
+    <h4 class="gate-group">Additional checks in the published catalog</h4>
+    <div class="gate-grid" id="gateGridExtra"></div>
+    <div id="gateFails" class="gate-fails"></div>
     <div id="gateTally" class="gate-tally"></div>
   </div>
 
@@ -268,17 +281,20 @@
     <div class="panel-head"><span>what this demo does not show</span></div>
     <ul class="gaps">
       <li><b>No local measurement unless you connect one.</b> In replay mode every figure is
-        published loom-fun data from 2026-11-13, not a reading from the machine in front of you.</li>
-      <li><b>The catalog snapshot predates hrx-loom 0.2.0.</b> The 2026-11-13 data was captured
-        before the loom-fun cards were promoted to 0.2.0 (2026-11-16/17); current cards may show
-        different figures.</li>
+        published loom-fun data (catalog of <span class="js-cat-date">—</span>), not a reading from the machine in front of you.</li>
+      <li><b>The SDK version per run is not recorded.</b> The catalog's measurements are dated
+        <span id="evDates">—</span>; the data does not say which hrx-loom release each run used.
+        <span id="exclNote"></span> <span id="noCiNote"></span></li>
       <li><b>No power, thermal or memory-pressure data.</b> The catalog does not publish it, and
         on a 128 GB Strix Halo part that is a real question this demo cannot answer.</li>
       <li><b>No cold-start or compile-time figures.</b> "Kernels compile in microseconds to
         milliseconds" is the project's claim, not something measured here.</li>
-      <li><b>One llama.cpp baseline.</b> Comparisons use the ROCm backend at the build recorded
-        per model. The published catalog carries no Vulkan numbers; on the model cards, Vulkan is
-        usually the faster llama.cpp backend for decode and the slower one for prefill.</li>
+      <li><b>Two llama.cpp baselines, measured separately.</b> The primary comparison is the
+        catalog's own speedup against llama.cpp ROCm at the build recorded per model. The catalog
+        also publishes a llama.cpp Vulkan baseline (mostly <span id="vkBuild">—</span>); the
+        "vs Vulkan" figures are computed by this demo as Loom ÷ that baseline, from separate runs.
+        Going by the medians, Vulkan is about as fast as ROCm for decode and
+        slower for prefill.</li>
       <li><b>Tech preview.</b> HRX Loom is labelled a tech preview by AMD. Nothing here should be
         read as a product commitment.</li>
     </ul>
@@ -289,7 +305,7 @@
 
 <footer>
   <span>Sources:
-    <a href="https://loom-fun.github.io/loom-dev/" target="_blank" rel="noopener">loom-dev</a> ·
+    <a href="https://loom-fun.dev/" target="_blank" rel="noopener">loom-fun.dev</a> ·
     <a href="https://github.com/loom-fun/loom-skills" target="_blank" rel="noopener">loom-skills</a> ·
     <a href="https://github.com/ROCm/hrx-system" target="_blank" rel="noopener">ROCm/hrx-system</a>
   </span>
