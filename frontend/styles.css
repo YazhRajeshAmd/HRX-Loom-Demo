@@ -312,6 +312,28 @@ select,input[type=number]{
 .gaps li:last-child{border-bottom:none}
 .gaps b{color:var(--ink)}
 
+/* ---------- baseline toggle, gate groups and failures ---------- */
+.base-toggle{display:inline-flex;gap:0;text-transform:none;letter-spacing:0}
+.base-btn{
+  appearance:none;border:1px solid var(--line-2);background:var(--bg-2);color:var(--ink-3);
+  font-family:var(--mono);font-size:11.5px;padding:3px 9px;cursor:pointer;
+}
+.base-btn:first-child{border-radius:4px 0 0 4px}
+.base-btn:last-child{border-radius:0 4px 4px 0;border-left:none}
+.base-btn.is-active{background:var(--accent);color:#00212a;border-color:var(--accent)}
+.chart-note{margin:10px 16px 0;font-size:11.5px;color:var(--ink-3);font-family:var(--mono)}
+.gate-group{margin:16px 16px 8px;font-size:11.5px;font-weight:500;color:var(--ink-2);
+  font-family:var(--mono);text-transform:uppercase;letter-spacing:.05em}
+.gate.has-fail{border-color:rgba(255,107,107,.45)}
+.gate-bar .g-fail{background:var(--bad)}
+.g-fail-t{color:var(--bad);font-weight:600}
+.gate-fails{margin:14px 16px 0;padding:10px 12px;font-size:12.5px;color:var(--ink-2);
+  background:rgba(255,107,107,.06);border-left:2px solid var(--bad);border-radius:0 4px 4px 0}
+.gate-fails:empty{display:none}
+.gate-fails-h{margin:0 0 6px}
+.gate-fails ul{margin:0;padding-left:18px}
+.gate-fails li{margin:2px 0}
+
 footer{
   max-width:1280px;margin:0 auto;padding:18px 20px 34px;
   border-top:1px solid var(--line);display:flex;justify-content:space-between;

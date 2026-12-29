@@ -5,8 +5,8 @@ HRX Loom capability demo - backend.
 Two modes, never blended:
 
   REPLAY  No loom-serve reachable. Everything on screen is the PUBLISHED
-          loom-fun catalog (51 models, generated 2026-11-13), carried in
-          data/catalog.json with each number's GitHub Actions run URL.
+          loom-fun catalog (Strix Halo models; the count and generation date
+          are in data/catalog.json), with each number's provenance.
           Nothing is presented as measured here.
 
   LIVE    A loom-serve is answering on LOOM_SERVE_URL. The demo drives real
