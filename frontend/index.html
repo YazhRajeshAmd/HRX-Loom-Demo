@@ -13,7 +13,7 @@
   <div class="prov-inner">
     <span class="prov-mode" id="provMode">checking…</span>
     <span class="prov-text" id="provText">Determining whether a loom-serve is reachable…</span>
-    <span class="prov-note">Illustrative interface built for this demo — not an AMD product screen.</span>
+    <span class="prov-note">Technology preview · Demo interface</span>
   </div>
 </div>
 
@@ -22,29 +22,168 @@
     <div class="brand-mark">◤◢</div>
     <div>
       <h1>HRX Loom</h1>
-      <p>Model optimization outside the inference engine — on Strix Halo</p>
+      <p>Local AI on AMD Ryzen AI Max+ PRO 395 · Strix Halo</p>
+    </div>
+    <div class="show-controls">
+      <button class="secondary" id="present" aria-pressed="false">Presenter mode</button>
+      <button class="secondary" id="fullscreen" hidden>Fullscreen</button>
+      <button class="secondary" id="tour" aria-pressed="false" hidden>Auto tour</button>
+      <button class="secondary" id="visitorReset" hidden>Reset</button>
     </div>
   </div>
   <nav class="tabs" id="tabs">
-    <button class="tab is-active" data-screen="stack"><b>01</b> The stack</button>
-    <button class="tab" data-screen="loop"><b>02</b> The agent loop</button>
-    <button class="tab" data-screen="evidence"><b>03</b> Evidence</button>
-    <button class="tab" data-screen="unlock"><b>04</b> What it unlocks</button>
+    <button class="tab is-active" data-screen="inference"><b>01</b> Live AI</button>
+    <button class="tab" data-screen="compare"><b>02</b> Side by side</button>
+    <button class="tab" data-screen="multi"><b>03</b> Multitasking</button>
+    <button class="tab" data-screen="evidence"><b>04</b> Performance</button>
+    <button class="tab" data-screen="stack"><b>05</b> Why AMD + Loom</button>
+    <button class="tab" data-screen="loop"><b>06</b> Build with Loom</button>
+    <div class="step-controls">
+      <button class="secondary" id="more" hidden aria-pressed="false">Technical detail</button>
+      <button class="secondary" id="prev" aria-label="Previous page">←</button>
+      <button class="secondary" id="next" aria-label="Next page">→</button>
+    </div>
   </nav>
 </header>
 
 <main>
-
-<!-- ================= 01 THE STACK ================= -->
-<section class="screen is-active" id="screen-stack">
-  <div class="screen-head">
-    <h2>A model package, not an engine patch.</h2>
-    <p>Historically, supporting a new architecture meant changing the inference engine
-       and waiting on its maintainers. Loom moves the model's structure, tensor layouts
-       and numerical implementations into a <em>package</em> that the server loads.
-       The thing a porter edits is the package — never the runtime.</p>
+<section class="screen is-active" id="screen-inference">
+  <div class="headline"><h2>What can AI do on this PC?</h2>
+    <p id="liveIntro">Ask a question and watch the system respond.</p></div>
+  <div class="workbench">
+    <div class="panel conversation">
+      <div class="panel-head"><span>Ask the model</span><span class="faint">Single turn · temperature 0</span></div>
+      <form id="ask">
+        <div class="presets">
+          <button type="button">Explain unified memory</button>
+          <button type="button">Write Python</button>
+          <button type="button">Tell a story</button>
+        </div>
+        <textarea id="prompt" aria-label="Prompt" rows="3" maxlength="8192" required>Explain how unified memory helps a laptop run a large language model. Give one concrete example in under 100 words.</textarea>
+        <div class="actions">
+          <label>Max output tokens <input id="limit" type="number" value="256" min="1" max="2048" required></label>
+          <button type="button" id="stop" class="secondary" hidden>Stop</button>
+          <button class="btn" id="generate" disabled>Generate ↗</button>
+        </div>
+      </form>
+      <div class="panel-head"><span>Response</span><span id="answerSource" class="faint"></span></div>
+      <div id="answer" tabindex="0"></div>
+      <div id="chatState" role="status"></div>
+      <div class="readouts" id="chatMetrics"></div>
+    </div>
+    <aside class="panel machine">
+      <div class="panel-head"><span>Inference backend</span><span id="kind" class="badge">checking</span></div>
+      <h2 id="model">Checking for a model…</h2>
+      <div id="modelInfo"></div>
+      <div class="panel-head"><span>Demo host</span><span id="hostname" class="faint"></span></div>
+      <div id="hardware">Waiting for host readings…</div>
+      <p class="panel-lede" id="hardwareNote">Host-wide readings include other applications.</p>
+    </aside>
   </div>
+</section>
 
+<section class="screen" id="screen-multi">
+  <div class="headline multi-head">
+    <div><h2>Four tasks on one PC</h2><p id="multiIntro"></p></div>
+    <button id="multiStart" class="btn" disabled>Start all four</button>
+    <button id="multiStop" class="secondary" hidden>Stop</button>
+  </div>
+  <div class="telemetry" id="multiSensors"></div>
+  <div class="multi-summary">
+    <strong id="multiRate">—</strong> combined tok/s
+    <span id="multiState" role="status">Ready to send four requests together.</span>
+  </div>
+  <div id="multiCards"></div>
+  <p class="fine">Combined throughput uses total output tokens divided by wall time from first request to last completion. Host readings include other activity. The server schedules each task.</p>
+</section>
+
+<section class="screen" id="screen-compare">
+  <div class="race-title headline">
+    <h2>HRX Loom delivers <strong id="compareRatio"></strong> the output rate of llama.cpp</h2>
+    <strong id="timeSaved" hidden></strong>
+    <span class="badge">Decode simulation</span>
+  </div>
+  <p class="race-intro">Watch the same scripted answer appear at published generation speeds. The clock starts after the prompt is read. No inference runs here.</p>
+  <div class="panel race-setup">
+    <div class="race-options">
+      <label>Model and quantization<select id="compareModel"></select></label>
+      <label class="task-picker">Task<select id="compareSource"></select></label>
+      <label>Sample prompt<select id="compareSample"></select></label>
+      <div id="execution" role="group" aria-label="Execution" hidden>
+        <button class="secondary" data-mode="race">Live race</button>
+        <button class="secondary" data-mode="isolated">Live benchmark</button>
+        <button class="secondary" data-mode="recorded">Recorded</button>
+      </div>
+      <button id="playComparison" class="btn" disabled>Start comparison</button>
+      <button id="resetComparison" class="secondary" disabled>Reset</button>
+    </div>
+    <div id="comparePrompt"></div>
+    <textarea id="customPrompt" rows="2" maxlength="8192" aria-label="Your comparison prompt" hidden placeholder="Enter the same prompt for both engines. Avoid sensitive information."></textarea>
+    <details id="taskInput" hidden>
+      <summary>Full prompt</summary>
+      <div id="taskText" tabindex="0"></div>
+    </details>
+  </div>
+  <div id="raceSensors" class="telemetry" hidden></div>
+  <div class="race-grid" id="lanes"></div>
+  <div class="race-result">
+    <button id="remeasure" class="secondary" hidden>Measure again</button>
+    <span id="compareState" role="status"></span>
+    <button class="secondary" id="expandAnswers" aria-controls="lanes" aria-expanded="false" hidden>Read full answers</button>
+    <a id="compareEvidence" target="_blank" rel="noopener">Published CI run ↗</a>
+  </div>
+  <p id="compareNote" class="race-intro"></p>
+  <details class="deep"><summary>Measurement details and recording import</summary>
+    <button id="publishedMode" class="secondary" hidden>Explore published simulations</button>
+    <p id="compareDetails" style="overflow-wrap:anywhere"></p>
+    <p>Open a JSON file from scripts/capture_pair.py. The recording stays in this browser tab.</p>
+    <input type="file" id="pairFile" accept=".json"><span role="status" id="pairError"></span>
+  </details>
+</section>
+
+<template id="lane">
+  <article class="panel lane">
+    <div class="panel-head"><span class="engine"></span><span class="lane-state"></span></div>
+    <div class="lane-body">
+      <div class="lane-numbers"><span><strong class="decode"></strong> tok/s</span><span class="elapsed"></span></div>
+      <progress aria-label="Output progress" value="0"></progress>
+      <div class="lane-caption"><span class="produced"></span><span class="duration"></span></div>
+      <pre class="sample-output" tabindex="0"></pre>
+    </div>
+  </article>
+</template>
+
+<!-- ================= THE STACK ================= -->
+<section class="screen" id="screen-stack">
+  <div class="headline"><h2>Run large AI models on a single AMD PC.</h2>
+    <p>The CPU and GPU share 128 GB of memory on this system. Loom prepares the model to run on the Radeon GPU.</p></div>
+  <div class="platform">
+    <div class="silicon panel">
+      <div class="chip-heading">AMD Ryzen AI Max+ PRO 395</div>
+      <div class="processors">
+        <button data-part="cpu">Ryzen CPU<small>Runs the app</small></button>
+        <button data-part="gpu">Radeon 8060S<small>Generates the answer</small></button>
+      </div>
+      <div class="wires" aria-hidden="true"></div>
+      <button class="pool" data-part="pool"><b>128 GB</b> unified memory</button>
+      <div id="chipNote" aria-live="polite"></div>
+    </div>
+    <div class="panel explorer">
+      <div class="panel-head">How big is a model? <span class="faint">Published weight files</span></div>
+      <label>Choose a model<select id="weightModel"></select></label>
+      <div class="capacity"><strong id="weightSize"></strong><span>128 GB installed</span></div>
+      <div id="memoryTrack"><div></div></div>
+      <p id="weightNote"></p>
+      <p class="fine">File size gives a sense of scale. Running a model also needs memory for the conversation, working data and other applications.</p>
+    </div>
+  </div>
+  <div class="benefits">
+    <article><h3>Keep work on the PC</h3>Once the model is installed, a local app can answer questions without a cloud inference service.</article>
+    <article><h3>Use the Radeon GPU</h3>Loom compiles the model’s operations for the GPU. The speed gain depends on the model and the task.</article>
+    <article><h3>Try a new model</h3>Developers can share model-specific code as a package that the same server can load.</article>
+  </div>
+  <details class="deep"><summary>Technical detail · Compiler, package settings and setup</summary>
+  <p>A Loom model package describes the model structure, tensor layouts and operations. The compiler turns those instructions into code for the selected device.</p>
   <div class="grid-2">
     <div class="panel">
       <div class="panel-head"><span>compile path</span><span class="faint">one source, many targets</span></div>
@@ -83,9 +222,7 @@
           <select id="descSelect"></select>
         </label>
       </div>
-      <p class="caveat">Shown: the <code>serve</code>/<code>weights</code> fields carried in the
-        published catalog. The full <code>model.json</code> has more keys that this demo has
-        <b>not</b> verified — see the honesty notes in the README before quoting its schema.</p>
+      <p class="caveat">Settings come from the published catalog. The memory limit is a configured cap. Actual usage varies with the workload.</p>
     </div>
   </div>
 
@@ -111,17 +248,32 @@
       </div>
     </div>
   </div>
+  </details>
 </section>
 
-<!-- ================= 02 THE AGENT LOOP ================= -->
+<!-- Build with Loom -->
 <section class="screen" id="screen-loop">
-  <div class="screen-head">
-    <h2>The port is driven by an agent, and it has to show its work.</h2>
-    <p><code>loom-skills</code> gives a coding agent nine skills and a four-stage loop. The
-       interesting part for us is not that an agent writes kernels — it is that the loop
-       refuses to report a number that has no evidence behind it.</p>
+  <div class="headline"><h2>Bring your model. Optimize it for AMD. Verify the results.</h2>
+    <p>Explore a model, connect your app or use a coding agent to test an optimization.</p></div>
+  <div class="benefits resources">
+    <a href="https://loom-fun.dev/" target="_blank" rel="noopener"><img src="catalog.png" alt="Scan for the model catalog">
+      <div><small>AI enthusiasts</small><h3>Find a model ↗</h3>Compare models for writing, coding and more.</div></a>
+    <a href="https://rocm.github.io/hrx-system/loom/" target="_blank" rel="noopener"><img src="docs.png" alt="Scan for Loom documentation">
+      <div><small>App developers</small><h3>Connect an app ↗</h3>Send prompts to a local chat API.</div></a>
+    <a href="https://github.com/loom-fun/loom-skills" target="_blank" rel="noopener"><img src="skills.png" alt="Scan for Loom skills">
+      <div><small>Model developers</small><h3>Try Loom skills ↗</h3>Automate tuning and check the results.</div></a>
   </div>
-
+  <div class="panel walkthrough">
+    <div class="walk-controls"><h3>How a coding agent helps</h3><span class="badge">Illustration</span>
+      <select id="walkModel" aria-label="Example model"></select>
+      <button class="btn" id="walkPlay">Play walkthrough</button></div>
+    <div id="walkSteps">
+      <button>1 · Choose a model</button><button>2 · Measure</button>
+      <button>3 · Optimize</button><button>4 · Verify and share</button>
+    </div>
+    <div class="walk-info"><p id="walkText" role="status"></p><a id="walkEvidence" target="_blank" rel="noopener">Published run ↗</a></div>
+  </div>
+  <details class="deep"><summary>Technical detail · Agent workflow, checks and limitations</summary>
   <div class="stages">
     <div class="stage">
       <div class="stage-n">1</div>
@@ -158,38 +310,116 @@
 
   <div class="grid-2">
     <div class="panel">
-      <div class="panel-head"><span>the roofline step is the honest one</span></div>
-      <p class="panel-lede">Before optimizing, the agent estimates the performance limit and tells
-        you if your target is out of reach. That is what stops the loop from burning a
-        long budget (say, the 3 hours in the last example below) chasing a number the memory system cannot deliver.</p>
+      <div class="panel-head"><span>Estimating a realistic target</span></div>
+      <p class="panel-lede">The agent estimates how fast the hardware can move data and perform calculations. This helps you set a realistic speed target before starting a long optimization run.</p>
       <div class="quote">
         <code>&gt; /loom Port, validate and optimize &lt;hf-gguf&gt;.</code>
         <code>&gt; /loom … until decode is 50% faster than llama.cpp.</code>
         <code>&gt; /loom … for 3 hours.</code>
       </div>
-      <p class="caveat">The agent runs unattended except to accept a gated model's licence.</p>
+      <p class="caveat">A gated model may require you to accept its license before the agent can continue.</p>
     </div>
     <div class="panel">
-      <div class="panel-head"><span>nine skills</span><span class="faint">loom-fun/loom-skills</span></div>
+      <div class="panel-head"><span>eleven skills</span><span class="faint">loom-fun/loom-skills</span></div>
       <ul class="skills" id="skillList"></ul>
     </div>
   </div>
-</section>
-
-<!-- ================= 03 EVIDENCE ================= -->
-<section class="screen" id="screen-evidence">
   <div class="screen-head">
-    <h2>51 ports, nine workloads, every number traceable to a CI run.</h2>
-    <p id="evidenceLede">Published results from the loom-fun catalog, measured on Strix Halo
-       against llama.cpp ROCm. Speedups above 1.0 favour Loom; below 1.0 llama.cpp is still
-       faster. Both directions are shown — the regressions are the point of a credible port.</p>
+    <h2>How model support can change</h2>
+    <p>Fifty models across eighteen architectures in three to four days, as
+       <a href="https://www.phoronix.com/news/AMD-HRX-Loom-Experiment" target="_blank" rel="noopener">reported by Phoronix</a>. The project reported this timeline for the initial porting exercise. Individual projects may take longer.</p>
   </div>
 
-  <div class="stat-row" id="statRow"></div>
+  <div class="grid-2">
+    <div class="panel">
+      <div class="panel-head"><span>before</span></div>
+      <ul class="cmp cmp-before">
+        <li>New architecture → patch the inference engine</li>
+        <li>Change lands in the engine's release cycle</li>
+        <li>Maintainers review changes to the shared engine</li>
+        <li>A new model may have to wait for that review</li>
+        <li>Optimization is coupled to the server you run</li>
+      </ul>
+    </div>
+    <div class="panel">
+      <div class="panel-head"><span>with Loom</span></div>
+      <ul class="cmp cmp-after">
+        <li>New architecture → author a model package</li>
+        <li>Register, unregister or swap it over HTTP without restarting the server</li>
+        <li>Developers can test and share packages independently</li>
+        <li>Other developers can inspect the package source</li>
+        <li>Developers can reuse optimization work across compatible models</li>
+      </ul>
+    </div>
+  </div>
 
   <div class="panel">
+    <div class="panel-head"><span>validation gates across the catalog</span><span class="faint" id="gateMeta"></span></div>
+    <p class="panel-lede">A port is only as good as what it is checked against. Each package is
+      tested for features such as chat, tool use and agreement with reference outputs. Coverage varies by package.</p>
+    <div class="gate-grid" id="gateGrid"></div>
+    <div id="gateTally" class="gate-tally"></div>
+    <details><summary>Which checks failed?</summary><p id="gateFailures" style="white-space:pre-line"></p></details>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head"><span>what this demo does not show</span></div>
+    <ul class="gaps">
+      <li><b>No local measurement unless you connect one.</b> Replay shows published benchmarks. Host sensors are separate from inference measurements.</li>
+      <li><b>Published results vary by build.</b> Check the linked run before quoting a speedup.</li>
+      <li><b>Host readings cover the entire machine.</b> They cannot isolate the energy used by a single response.</li>
+      <li><b>No cold-start or compile-time figures.</b> "Kernels compile in microseconds to
+        milliseconds" is the project's claim, not something measured here.</li>
+      <li><b>Baseline matters.</b> Performance uses llama.cpp ROCm. Side by side also offers Vulkan where published.</li>
+      <li><b>Tech preview.</b> HRX Loom is labelled a tech preview by AMD. Nothing here should be
+        read as a product commitment.</li>
+    </ul>
+  </div>
+  </details>
+</section>
+
+<!-- Performance -->
+<section class="screen" id="screen-evidence">
+  <div class="headline"><h2 id="speedTitle">How fast can local AI respond?</h2>
+    <p id="speedIntro"></p></div>
+  <div class="stat-row" id="statRow"></div>
+  <div class="panel speed-panel">
+    <div class="speed-head"><h3>Loom speed relative to llama.cpp ROCm</h3>
+      <select id="workload" aria-label="Compare workload">
+        <option value="decode">Generating an answer</option>
+        <option value="prefill_32k">Reading a long prompt · 32K tokens</option>
+        <option value="streams4">Handling four requests</option>
+      </select>
+    </div>
+    <div id="speedRows"></div>
+    <div class="legend"><span>1× = equal speed</span><span>Above 1× favors Loom</span><span>Below 1× favors llama.cpp</span><button id="seePair">Watch text generation →</button></div>
+  </div>
+  <details class="deep" id="bursts"><summary>Try it · What happens when several requests arrive together?</summary>
+  <div class="panel experiment">
+    <div class="panel-head"><span>Handling multiple requests</span><span class="faint" id="runSource"></span></div>
+    <p class="panel-lede" id="plan"></p>
+    <form class="live-controls" id="experiment">
+      <label>Simultaneous requests<input type="number" id="pConc" value="4" min="1" max="8" required></label>
+      <label>Prompt ≈ tokens<input type="number" id="pPrompt" value="200" min="10" max="8000" required></label>
+      <label>Max output<input type="number" id="pMax" value="128" min="1" max="2048" required></label>
+      <button class="secondary" id="probeBtn" disabled>Run once</button>
+      <button class="btn" id="scale" disabled>Run scaling test</button>
+      <button class="secondary" type="button" id="cancelScale" hidden>Stop after burst</button>
+    </form>
+    <p id="progress" role="status" class="panel-lede"></p>
+    <div id="chart"></div>
+    <p class="panel-lede">Each burst sends identical prompts. Rates include prefill and any cache effects. The bars show aggregate output and median request latency on independent scales. Missing usage appears as —.</p>
+    <details id="history"><summary>Recent runs · last 20</summary>
+      <div class="actions"><button class="secondary" id="json">Export JSON</button><button class="secondary" id="csv">Export CSV</button><button class="secondary" id="clear">Clear history</button></div>
+      <div id="runs"></div>
+    </details>
+  </div>
+  </details>
+  <details class="deep" id="bench"><summary>Explore the benchmark data · All models and nine workloads</summary>
+  <p id="evidenceLede"></p>
+  <div class="panel">
     <div class="panel-head">
-      <span>speedup by workload · log scale, centred on parity</span>
+      <span>speedup by workload · log scale, parity at 1×</span>
       <span class="faint">tick = median · hollow = llama.cpp faster</span>
     </div>
     <div id="stripChart" class="chart"></div>
@@ -202,100 +432,31 @@
       <p class="board-hint" id="boardHint"></p>
     </div>
 
-    <div class="panel live-panel">
-      <div class="panel-head"><span>measure on the demo host</span><span id="liveBadge" class="badge">replay</span></div>
-      <p class="panel-lede" id="livePanelLede">
-        No <code>loom-serve</code> is answering, so there is nothing to measure here.
-        Everything above is published AMD data, not a local reading.
-      </p>
-      <div class="live-controls">
-        <label>concurrency <input type="number" id="pConc" value="4" min="1" max="8"></label>
-        <label>prompt ≈tok <input type="number" id="pPrompt" value="200" min="10" max="8000" step="10"></label>
-        <label>max out <input type="number" id="pMax" value="128" min="16" max="2048" step="16"></label>
-        <button id="probeBtn" class="btn" disabled>run measurement</button>
-      </div>
-      <div id="liveResult" class="live-result"><p class="live-empty">Results appear here after a run.</p></div>
-      <p class="caveat">Live figures are end-to-end and non-streamed: an average output rate over
-        the whole response, <b>not</b> a time-to-first-token or steady-state decode rate. They are
-        not directly comparable to the catalog's prefill/decode split above.</p>
+    <div class="panel">
+      <div class="panel-head"><span>Reading the results</span></div>
+      <p class="panel-lede">Each row links to the published CI run. The table ranks only models with all nine workloads. Select a row’s evidence link to inspect the run.</p>
+      <p class="panel-lede">The baseline here is llama.cpp ROCm. Results can change with the backend, build, quantization and speculative decoding settings.</p>
+      <p class="panel-lede">The local experiment measures end-to-end output rate. Catalog decode and prefill are separate measurements.</p>
     </div>
   </div>
+  </details>
 </section>
 
-<!-- ================= 04 WHAT IT UNLOCKS ================= -->
-<section class="screen" id="screen-unlock">
-  <div class="screen-head">
-    <h2>The bottleneck that moved.</h2>
-    <p>Fifty models across eighteen architectures in three to four days, as
-       <a href="https://www.phoronix.com/news/AMD-HRX-Loom-Experiment" target="_blank" rel="noopener">reported by Phoronix</a>
-       (the published catalog has since grown to 51). That timeline is the project's account, not
-       something this demo measured. The number worth arguing about internally is not the speedup — it is the elapsed time, and what it
-       implies about who is allowed to add a model.</p>
-  </div>
 
-  <div class="grid-2">
-    <div class="panel">
-      <div class="panel-head"><span>before</span></div>
-      <ul class="cmp cmp-before">
-        <li>New architecture → patch the inference engine</li>
-        <li>Change lands in the engine's release cycle</li>
-        <li>A small group of maintainers is the throughput limit</li>
-        <li>Niche and new models wait, or never arrive</li>
-        <li>Optimization is coupled to the server you run</li>
-      </ul>
-    </div>
-    <div class="panel">
-      <div class="panel-head"><span>with Loom</span></div>
-      <ul class="cmp cmp-after">
-        <li>New architecture → author a model package</li>
-        <li>Register, unregister or swap it over HTTP without restarting the server</li>
-        <li>Anyone with the SDK and a GPU can port and publish</li>
-        <li>A port is shareable source, not a vendor patch</li>
-        <li>A better decoder or quantization carries to the next port</li>
-      </ul>
-    </div>
-  </div>
-
-  <div class="panel">
-    <div class="panel-head"><span>validation gates across the catalog</span><span class="faint" id="gateMeta"></span></div>
-    <p class="panel-lede">A port is only as good as what it is checked against. Each package is
-      graded on up to thirteen gates, most comparing generated tokens directly with llama.cpp.</p>
-    <div class="gate-grid" id="gateGrid"></div>
-    <div id="gateTally" class="gate-tally"></div>
-  </div>
-
-  <div class="panel">
-    <div class="panel-head"><span>what this demo does not show</span></div>
-    <ul class="gaps">
-      <li><b>No local measurement unless you connect one.</b> In replay mode every figure is
-        published loom-fun data from 2026-11-13, not a reading from the machine in front of you.</li>
-      <li><b>The catalog snapshot predates hrx-loom 0.2.0.</b> The 2026-11-13 data was captured
-        before the loom-fun cards were promoted to 0.2.0 (2026-11-16/17); current cards may show
-        different figures.</li>
-      <li><b>No power, thermal or memory-pressure data.</b> The catalog does not publish it, and
-        on a 128 GB Strix Halo part that is a real question this demo cannot answer.</li>
-      <li><b>No cold-start or compile-time figures.</b> "Kernels compile in microseconds to
-        milliseconds" is the project's claim, not something measured here.</li>
-      <li><b>One llama.cpp baseline.</b> Comparisons use the ROCm backend at the build recorded
-        per model. The published catalog carries no Vulkan numbers; on the model cards, Vulkan is
-        usually the faster llama.cpp backend for decode and the slower one for prefill.</li>
-      <li><b>Tech preview.</b> HRX Loom is labelled a tech preview by AMD. Nothing here should be
-        read as a product commitment.</li>
-    </ul>
-  </div>
-</section>
 
 </main>
 
 <footer>
   <span>Sources:
-    <a href="https://loom-fun.github.io/loom-dev/" target="_blank" rel="noopener">loom-dev</a> ·
+    <a href="https://loom-fun.dev/" target="_blank" rel="noopener">loom-dev</a> ·
     <a href="https://github.com/loom-fun/loom-skills" target="_blank" rel="noopener">loom-skills</a> ·
     <a href="https://github.com/ROCm/hrx-system" target="_blank" rel="noopener">ROCm/hrx-system</a>
   </span>
   <span id="footMeta"></span>
 </footer>
 
+<script src="compare.js"></script>
+<script src="show.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

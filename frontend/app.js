@@ -7,17 +7,18 @@
    claims and the UI must not conflate them. */
 
 const SKILLS = [
-  ["loom",          "choose the workflow, apply shared operating rules"],
-  ["loom-setup",    "install Loom, fetch catalog models, manage GPU/NPU servers"],
-  ["loom-demo-ui",  "browser playground for chat, audio, images, embeddings"],
-  ["loom-port-llm", "turn a GGUF into a runnable Loom package"],
-  ["loom-roofline", "estimate the limit, choose targets and a budget"],
-  ["loom-optimize", "improve speed while checking correctness"],
-  ["loom-benchmark","validate, measure against llama.cpp, generate reports"],
-  ["loom-improve",  "improve and evaluate the skills themselves"],
-  ["loom-org",      "port, publish and maintain a collection on Hugging Face"],
+  ["loom",           "choose the workflow, apply shared operating rules"],
+  ["loom-setup",     "install Loom, fetch catalog models, manage GPU or NPU servers"],
+  ["loom-demo-ui",   "browser playground for chat, audio, images and embeddings"],
+  ["loom-port-llm",  "turn a GGUF model into a runnable Loom package"],
+  ["loom-port-image","port a diffusers text-to-image model, check it against diffusers"],
+  ["loom-roofline",  "estimate the limit, choose targets and a budget"],
+  ["loom-optimize",  "improve a port's speed while checking correctness"],
+  ["loom-benchmark", "validate, measure against llama.cpp, generate reports"],
+  ["loom-fleet",     "fixes, campaigns, publishing, evaluating the skills themselves"],
+  ["loom-migrate",   "move packages, cards and skills to a new hrx-loom SDK"],
+  ["loom-kb",        "find the knowledge for a model, GPU and task"],
 ];
-
 let CATALOG = null;
 let STATUS = null;
 
@@ -47,17 +48,21 @@ function median(sorted) {
 }
 
 /* ---------------- tabs ---------------- */
-$$(".tab").forEach((t) => {
-  t.addEventListener("click", () => {
-    $$(".tab").forEach((x) => x.classList.remove("is-active"));
-    $$(".screen").forEach((x) => x.classList.remove("is-active"));
-    t.classList.add("is-active");
-    $("#screen-" + t.dataset.screen).classList.add("is-active");
-    // The strip chart sizes to its container, which is zero-width while the
-    // screen is display:none - so draw it only once the screen is visible.
-    if (t.dataset.screen === "evidence") { drawStrip(); sizeBoard(); }
-  });
-});
+let show;
+function navigate(screen) {
+  const tab = $$(".tab").find(t => t.dataset.screen === screen);
+  if (!tab || tab.hidden) return;
+  for (const item of $$(".tab")) {
+    item.classList.toggle("is-active", item === tab);
+    item.setAttribute("aria-current", item === tab ? "page" : "false");
+  }
+  for (const el of $$(".screen")) el.classList.toggle("is-active", el.id === "screen-" + screen);
+  if (screen !== "compare") comparison?.pause();
+  if (screen === "evidence" && $("#bench").open) { drawStrip(); sizeBoard(); }
+  show?.pageChanged(screen);
+  if (STATUS) renderStatus();
+  window.scrollTo(0, 0);
+}
 
 /* ---------------- boot ---------------- */
 async function boot() {
@@ -78,62 +83,20 @@ async function boot() {
     return;
   }
 
-  renderProvenance();
+  $("[data-screen=multi]").hidden = standalone;
+  resetMulti();
   renderSkills();
   renderDescriptor();
   renderStats();
   renderBoard();
   renderGates();
-  drawStrip();
+  comparison = createComparison(CATALOG);
+  show = setupShow();
+  startConsole();
 
   $("#footMeta").textContent =
     `catalog published ${CATALOG.generated} · ${CATALOG.model_count} models · ` +
     `llama.cpp ROCm baseline`;
-}
-
-/* ---------------- provenance bar ---------------- */
-/* The URL is resolved by the backend, so a loopback address means "this box",
-   not the viewer's machine. Say so, or a LAN viewer reads 127.0.0.1 as theirs. */
-function serverLabel(url) {
-  try {
-    const u = new URL(url);
-    if (["127.0.0.1", "localhost", "[::1]", "::1"].includes(u.hostname))
-      return `loom-serve on the demo host (:${u.port || (u.protocol === "https:" ? 443 : 80)})`;
-  } catch (e) { /* not a URL, e.g. the standalone placeholder */ }
-  return url;
-}
-
-function renderProvenance() {
-  const bar = $("#provenanceBar");
-  const live = STATUS.mode === "live";
-  bar.classList.toggle("is-live", live);
-  $("#provMode").textContent = live ? "live" : "replay";
-
-  if (live) {
-    $("#provText").innerHTML =
-      `Connected to <code title="${STATUS.loom_serve_url}">${serverLabel(STATUS.loom_serve_url)}</code> hosting ` +
-      `<b>${(STATUS.server_models || []).join(", ") || "—"}</b>. ` +
-      `Measurements you trigger are real readings from the demo host; ` +
-      `catalog figures remain published AMD data.`;
-    $("#liveBadge").textContent = "live";
-    $("#liveBadge").classList.add("live");
-    $("#probeBtn").disabled = false;
-    $("#livePanelLede").innerHTML =
-      `<code title="${STATUS.loom_serve_url}">${serverLabel(STATUS.loom_serve_url)}</code> is answering. ` +
-      `Running a measurement sends real requests and reports what that machine did.`;
-    if (STATUS.last_probe && STATUS.last_probe.mode === "live")
-      renderProbe(STATUS.last_probe, "Last measurement on the demo host, before this page loaded.");
-    else
-      $("#liveResult").innerHTML =
-        `<p class="live-empty">Results appear here after a run: requests, failures, wall time, ` +
-        `latency p50/p99 and output rate.</p>`;
-  } else {
-    $("#provText").innerHTML =
-      `No <code>loom-serve</code> on <code title="${STATUS.loom_serve_url}">${serverLabel(STATUS.loom_serve_url)}</code>` +
-      (STATUS.reason ? ` (${STATUS.reason})` : "") +
-      `. Every figure shown is <b>published loom-fun data</b> from ` +
-      `${CATALOG.generated} — nothing here was measured on this machine.`;
-  }
 }
 
 /* ---------------- 01 descriptor ---------------- */
@@ -186,12 +149,12 @@ function renderStats() {
   const nW = CATALOG.workloads.length;
   const anySlow = CATALOG.models.filter((m) => m.regressions.length > 0).length;
 
+  $("#speedIntro").textContent = `Published Strix Halo results · ${CATALOG.generated} · Compared with llama.cpp ROCm. Loom trailed on at least one workload for ${anySlow} models.`;
   const stats = [
-    [CATALOG.model_count, "models ported<br>18 architectures"],
-    ["3–4", "days for the first 50 ports<br><a href=\"https://www.phoronix.com/news/AMD-HRX-Loom-Experiment\" target=\"_blank\" rel=\"noopener\">as reported</a>, not measured here"],
-    [p32 ? fmt(p32.median, 2, "×") : "—", "median prefill @32k<br>vs llama.cpp ROCm"],
-    [dec ? fmt(dec.median, 2, "×") : "—", "median decode<br>vs llama.cpp ROCm"],
-    [anySlow, "ports with ≥1 workload<br>still slower than llama.cpp"],
+    [CATALOG.model_count, "Models in the catalog"],
+    [fmt(p32?.median, 2, "×"), "Median speedup reading a long prompt"],
+    [fmt(dec?.median, 2, "×"), "Median generation speedup"],
+    [fmt(dec?.max, 2, "×"), "Best generation speedup"],
   ];
   $("#statRow").innerHTML = stats
     .map(([v, l]) => `<div class="stat"><div class="stat-v">${v}</div><div class="stat-l">${l}</div></div>`)
@@ -203,14 +166,14 @@ function renderStats() {
     `${nW} workloads` +
     (partial ? `; the other ${partial} ${partial === 1 ? "is" : "are"} listed unranked with their coverage` : "") +
     `. Speedups above 1.0 favour Loom; below 1.0 llama.cpp is still faster — ` +
-    `<b>both directions are shown</b>, because a benchmark page with no losses is not evidence.`;
+    `the chart includes both outcomes. Prefill measures prompt processing. Decode measures text generation.`;
 }
 
 /* ---------------- 03 strip chart ---------------- */
 function drawStrip() {
   if (!CATALOG) return;
   const host = $("#stripChart");
-  // Fit the container (minus its padding) so the whole 0.5-3.5x range is visible on a phone.
+  // Fit the container (minus its padding) so the whole published range is visible on a phone.
   const cs = getComputedStyle(host);
   const inner = (host.clientWidth || 892) - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
   const W = Math.max(inner, 300);
@@ -220,11 +183,11 @@ function drawStrip() {
   const H = padT + rows.length * rowH + padB;
   const plotW = W - padL - padR;
 
-  // Log scale centred on parity. Clamp the domain so one outlier cannot
-  // squash everything else into the middle.
-  const LO = Math.log(0.5), HI = Math.log(3.5);
+  // Include every published point, even after catalog refreshes.
+  const upper = Math.max(4, ...rows.map(w => Math.ceil(CATALOG.spread[w]?.max || 0)));
+  const LO = Math.log(0.5), HI = Math.log(upper);
   const x = (v) => {
-    const t = (Math.log(Math.max(0.5, Math.min(3.5, v))) - LO) / (HI - LO);
+    const t = (Math.log(v) - LO) / (HI - LO);
     return padL + t * plotW;
   };
 
@@ -232,7 +195,7 @@ function drawStrip() {
   // Region where llama.cpp is faster.
   svg += `<rect class="band" x="${padL}" y="${padT - 8}" width="${x(1) - padL}" height="${rows.length * rowH + 8}"/>`;
 
-  (narrow ? [0.5, 1, 2, 3] : [0.5, 0.75, 1, 1.5, 2, 3]).forEach((t) => {
+  (narrow ? [0.5, 1, 2, 4, upper] : [0.5, 0.75, 1, 1.5, 2, 3, 4, upper]).filter((t,i,a) => a.indexOf(t) === i).forEach((t) => {
     const px = x(t);
     svg += `<line class="${t === 1 ? "ax-par" : "ax-line"}" x1="${px}" y1="${padT - 8}" x2="${px}" y2="${padT + rows.length * rowH}"/>`;
     svg += `<text class="ax-txt" x="${px}" y="${H - 12}" text-anchor="middle">${t}×</text>`;
@@ -357,6 +320,8 @@ function renderGates() {
       </div>`;
     }).join("");
 
+  $("#gateFailures").textContent = (CATALOG.gate_failures || []).map(f =>
+    f.model + " · " + (CATALOG.gate_labels[f.gate] || f.gate)).join("\n");
   const t = CATALOG.gate_tally;
   const total = Object.values(t).reduce((a, b) => a + b, 0);
   $("#gateMeta").textContent = `${CATALOG.model_count} models · ${total} gate results`;
@@ -369,52 +334,412 @@ function renderGates() {
     (omitted.length ? ` Omitted (no model has a pass, fail or unknown result): ${omitted.join(", ")}.` : "");
 }
 
-/* ---------------- live probe ---------------- */
-$("#probeBtn").addEventListener("click", async () => {
-  const btn = $("#probeBtn");
-  const out = $("#liveResult");
-  btn.disabled = true;
-  btn.textContent = "measuring…";
-  out.innerHTML = `<p class="panel-lede" style="margin:0">Sending requests…</p>`;
-
-  try {
-    const r = await fetch("/api/probe", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        concurrency: +$("#pConc").value,
-        prompt_tokens: +$("#pPrompt").value,
-        max_tokens: +$("#pMax").value,
-      }),
-    });
-    const d = await r.json();
-
-    if (d.mode !== "live") {
-      out.innerHTML = `<p class="live-err">${d.error ? d.error : `Server not reachable${d.reason ? ` (${d.reason})` : ""}. ` +
-                      `Nothing measured — staying in replay.`}</p>`;
-    } else {
-      renderProbe(d, "Measured on the demo host just now.");
-    }
-  } catch (e) {
-    out.innerHTML = `<p class="live-err">${e.message}</p>`;
-  } finally {
-    btn.disabled = STATUS.mode !== "live";
-    btn.textContent = "run measurement";
+/* Interactive console. Dynamic server data always goes through textContent. */
+const standalone = typeof __STATUS__ !== "undefined";
+let running = false, cancelScale = false, controller, historyRows = [];
+const levels = () => [1, 2, 4, 8].filter(n => n <= STATUS.max_workers);
+const target = () => [STATUS.model, STATUS.backend];
+const source = d => [d.backend, d.model].filter(Boolean).join(" · ");
+function node(tag, value, cls) {
+  const el = document.createElement(tag);
+  if (value != null) el.textContent = value;
+  if (cls) el.className = cls;
+  return el;
+}
+function fact(name, value) {
+  const row = node("div", null, "fact");
+  row.append(node("span", name), node("strong", value ?? "—"));
+  return row;
+}
+function meter(name, value, ratio, alt = false) {
+  const box = node("div"), label = node("div", null, "track-label");
+  label.append(node("span", name), node("strong", value));
+  const track = node("div", null, alt ? "track alt" : "track");
+  const fill = node("div");
+  fill.style.width = Math.min(100, Math.max(0, ratio || 0) * 100) + "%";
+  track.append(fill);
+  box.append(label, track);
+  return box;
+}
+function controls() {
+  $("#visitorReset").disabled = $("#tour").disabled = running || !!comparison?.busy();
+  const disabled = running || comparison?.busy() || show?.touring() || STATUS.mode !== "live" || STATUS.probe_running;
+  for (const id of ["generate", "probeBtn", "scale"]) $("#" + id).disabled = disabled;
+  for (const id of ["json", "csv", "clear"]) $("#" + id).disabled = running || !historyRows.length;
+  $("#scale").disabled ||= levels().length < 2;
+  $("#multiStart").disabled = disabled || STATUS.max_workers < 4;
+  if (comparison?.live() && !comparison.fresh() && !comparison.busy())
+    $("#playComparison").disabled = running || show?.touring() ||
+      (!$("#customPrompt").hidden && !$("#customPrompt").value.trim());
+  $("#multiIntro").textContent = STATUS.mode !== "live" ? "Connect a backend to try four tasks." :
+    STATUS.max_workers < 4 ? "This demo requires at least four workers." :
+    (STATUS.backend === "simulation" ? "Simulated streams" : STATUS.model) + " · Email, code, summarization and travel planning in parallel.";
+}
+let comparison;
+function renderStatus() {
+  const ready = STATUS.mode === "live", local = STATUS.backend === "local Loom";
+  const label = STATUS.backend || "replay";
+  const reason = standalone ? "Standalone replay · Open Performance for published results." :
+    "Inference unavailable · " + STATUS.reason + ".";
+  const page = $(".tab.is-active").dataset.screen;
+  const comparing = page === "compare";
+  const teaching = page === "stack" || page === "loop" || (page === "evidence" && !$("#bursts").open);
+  const touring = show?.touring();
+  const replaying = comparing && comparison?.fresh();
+  const racing = comparing && comparison?.live() && !replaying;
+  $("#provMode").textContent = racing ? "live" : replaying ? "replay" : comparing && comparison?.recorded() ? "recorded" : touring || comparing ? "simulation" : teaching ? "published" : label;
+  $("#provenanceBar").classList.toggle("is-live", racing || local && !teaching && !comparing && !touring);
+  $("#provText").textContent = replaying ? "Just measured · Synchronized replay of separate runs" : racing ? (comparison.isolated() ? "Sequential inference · " : "Concurrent inference · ") +
+    (CATALOG.live_pair.separate ? "Separate GPUs" : "One shared GPU") + " · End-to-end timings" :
+    comparing && comparison?.recorded() ? "Recorded requests · End-to-end timings · No inference during playback" :
+    touring ? "Automatic tour · Scripted examples and published data · No inference" :
+    comparing ? "Scripted answer at published speeds · No local measurements" :
+    teaching ? "Strix Halo · Loom catalog " + CATALOG.generated + " · Technology overview" :
+    !ready ? reason : (label === "simulation" ? "Synthetic responses and timings · No inference" :
+    local ? "Local loom-serve" : "Server identity and hardware unverified") + " · " + STATUS.model;
+  $("#liveIntro").textContent = touring ? "A scripted example of a local AI task. Stop the tour to try your own prompt." :
+    !ready ? "Explore a simulated comparison or browse the published results." :
+    label === "simulation" ? "Try the controls with a simulated answer. The system readings come from the demo PC." :
+    local ? "Ask the local model a question and watch the PC work." : "Prompts go to the configured server. Check the endpoint before sending.";
+  $("#model").textContent = STATUS.model || "No model connected";
+  $("#kind").textContent = touring ? "idle" : label;
+  $("#kind").classList.toggle("live", local && !touring);
+  $("#modelInfo").replaceChildren(
+    fact("Endpoint", standalone ? "Offline" : STATUS.loom_serve_url),
+    fact("Loom version", STATUS.version), fact("Device", STATUS.device),
+    fact("GGUF quant", STATUS.quant), fact("Weights", gb(STATUS.weight_bytes)));
+  $("#bursts").hidden = standalone;
+  $("#runSource").textContent = ready ? source(STATUS) : reason;
+  $("#plan").textContent = ready ?
+    "Run once at your chosen concurrency, or warm up once and test " + levels().join(" → ") +
+    " concurrent requests. Warmup is excluded. " + (label === "simulation" ? "All results are simulated." : "This sends real requests.") :
+    "Connect a backend to measure scaling. Published results are available below.";
+  if (ready) {
+    $("#pConc").max = STATUS.max_workers;
+    if (+$("#pConc").value > STATUS.max_workers) $("#pConc").value = STATUS.max_workers;
   }
-});
-
-function renderProbe(d, when) {
-      $("#liveResult").innerHTML = `<table>
-        <tr><td>model</td><td>${d.model}</td></tr>
-        <tr><td>requests (concurrency)</td><td>${d.requests} (${d.concurrency} / cap ${d.max_workers})</td></tr>
-        <tr><td>failed</td><td>${d.failed}</td></tr>
-        <tr><td>wall time</td><td>${fmt(d.wall_seconds, 2, " s")}</td></tr>
-        <tr><td>latency p50</td><td>${fmt(d.latency_p50, 3, " s")}</td></tr>
-        <tr><td>latency p99</td><td>${fmt(d.latency_p99, 3, " s")}</td></tr>
-        <tr><td>mean output rate</td><td>${d.mean_output_tok_s === null ? "—" : d.mean_output_tok_s + " tok/s"}</td></tr>
-        <tr><td>aggregate output rate</td><td>${d.aggregate_output_tok_s === null ? "—" : d.aggregate_output_tok_s + " tok/s"}</td></tr>
-      </table>
-      <p class="caveat" style="margin-left:0;margin-right:0">${when} ${d.measurement_note || ""}</p>`;
+  if (!running && !$("#answerSource").textContent)
+    $("#chatState").textContent = ready ? (STATUS.probe_running ? "Another run is in progress." : "Choose a prompt or write your own.") : reason;
+  if (!running && JSON.stringify(historyRows) !== JSON.stringify(STATUS.history || []))
+    renderHistory(STATUS.history || []);
+  controls();
+}
+async function refresh() {
+  try {
+    const r = await fetch("/api/status", {cache:"no-store"});
+    if (!r.ok) throw Error();
+    STATUS = await r.json();
+  } catch {
+    STATUS = {mode:"replay", reason:"demo backend disconnected", history:historyRows};
+  }
+  renderStatus();
+}
+function telemetry(h, title) {
+  const row = node("div", null, "sensor-row");
+  if (!h) {
+    row.append(node("span", title + " · Readings unavailable"));
+    return row;
+  }
+  const identity = node("div");
+  identity.append(node("strong", h.host || title), node("small", [title,h.gpu].filter(Boolean).join(" · ")));
+  const metric = (name, value) => {
+    const item = node("div");
+    item.append(node("small", name), node("strong", value));
+    return item;
+  };
+  const f = (value, digits, unit) => Number.isFinite(value) ? fmt(value,digits,unit) : "—";
+  row.append(identity, meter("Host GPU busy", f(h.busy,0,"%"), h.busy / 100),
+    meter("System memory", h.total_gib && Number.isFinite(h.used_gib) ?
+      h.used_gib + " / " + h.total_gib + " GiB" : "—", h.used_gib / h.total_gib, true),
+    metric("GPU clock", f(h.mhz,0," MHz")), metric(h.power_label || "Power", f(h.watts,1," W")),
+    metric("GPU temp", f(h.temp,1," °C")));
+  return row;
+}
+function displaySensors(h) {
+  const separate = CATALOG.live_pair?.separate;
+  const rows = [telemetry(h, separate ? "Loom" : "Demo host")];
+  if (separate || h && "remote" in h) rows.push(telemetry(h?.remote, separate ? "llama.cpp" : "Second host"));
+  $("#raceSensors").replaceChildren(...rows);
+  $("#multiSensors").replaceChildren(telemetry(h, "Demo host"));
 }
 
+const multiTasks = {email:"Draft a pickup email", code:"Write a Python function",
+  summary:"Summarize a project report", travel:"Plan an afternoon trip"};
+let multiController;
+function resetMulti() {
+  $("#multiCards").replaceChildren(...Object.entries(multiTasks).map(([key,title]) => {
+    const card = node("article", null, "panel");
+    card.id = "multi-" + key;
+    const head = node("div", null, "panel-head");
+    head.append(node("span", title), node("span","Ready","multi-status"));
+    const output = node("pre","","sample-output");
+    output.tabIndex = 0;
+    card.append(head, output);
+    return card;
+  }));
+  $("#multiRate").textContent = "—";
+  $("#multiState").textContent = "Ready to send four requests together.";
+}
+async function* readEvents(response) {
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+  try {
+    while (true) {
+      const {value,done} = await reader.read();
+      if (done) break;
+      const lines = (buffer + value).split("\n");
+      buffer = lines.pop();
+      for (const line of lines) yield JSON.parse(line);
+    }
+    if (buffer.trim()) throw Error("Incomplete stream");
+  } finally { await reader.cancel().catch(() => {}); }
+}
+$("#multiStop").onclick = () => multiController?.abort();
+$("#multiStart").onclick = async () => {
+  if (running || comparison?.busy() || show.touring()) return;
+  resetMulti();
+  running = true;
+  controls();
+  multiController = new AbortController();
+  $("#multiStop").hidden = false;
+  $("#multiStart").hidden = true;
+  const state = $("#multiState");
+  state.textContent = "Sending four requests…";
+  let count = 0;
+  try {
+    const response = await post("multitask", {target:target()}, multiController.signal);
+    for await (const d of readEvents(response)) {
+      if (d.error) throw Error(d.error);
+      if (d.aggregate) {
+        if (count !== 4) throw Error("Incomplete results");
+        $("#multiRate").textContent = d.aggregate.toFixed(1);
+        state.textContent = "4 of 4 finished in " + d.elapsed.toFixed(2) + " s · " + d.tokens + " output tokens";
+        continue;
+      }
+      const card = $("#multi-" + d.lane);
+      const status = card.querySelector(".multi-status");
+      if (d.started) status.textContent = "Waiting";
+      if (d.text) {
+        status.textContent = "Generating";
+        const output = card.querySelector("pre");
+        const follow = output.scrollHeight - output.clientHeight - output.scrollTop < 30;
+        output.append(document.createTextNode(d.text));
+        if (follow) output.scrollTop = output.scrollHeight;
+      }
+      if (d.done) {
+        status.textContent = d.rate.toFixed(1) + " tok/s · " + d.seconds.toFixed(2) + " s";
+        card.classList.add("finished");
+        state.textContent = ++count + " of 4 finished";
+      }
+    }
+    if ($("#multiRate").textContent === "—") throw Error("Incomplete results");
+  } catch (error) {
+    state.textContent = multiController.signal.aborted ? "Stopped" : error.message;
+    $$("#multiCards article:not(.finished) .multi-status").forEach(el => el.textContent = "Incomplete");
+  } finally {
+    running = false;
+    multiController = null;
+    $("#multiStop").hidden = true;
+    $("#multiStart").hidden = false;
+    await refresh();
+  }
+};
+
+async function sensors() {
+  if (!document.hidden) {
+    try {
+      const h = await (await fetch("/api/hardware", {cache:"no-store", signal:AbortSignal.timeout(3000)})).json();
+      displaySensors(h);
+      $("#hostname").textContent = h.host;
+      $("#hardware").replaceChildren(fact("CPU", h.cpu), fact("GPU", h.gpu),
+        meter("GPU busy", fmt(h.busy, 0, "%"), h.busy / 100),
+        meter("System memory", h.total_gib ? h.used_gib + " / " + h.total_gib + " GiB" : "—", h.used_gib / h.total_gib, true),
+        fact("GPU clock", fmt(h.mhz, 0, " MHz")), fact(h.power_label || "Power", fmt(h.watts, 1, " W")),
+        fact("GPU temperature", fmt(h.temp, 1, " °C")));
+    } catch { displaySensors(null); $("#hardware").textContent = "Host readings unavailable."; }
+  }
+  setTimeout(sensors, $(".screen.is-active .telemetry:not([hidden])") ? 750 : 1500);
+}
+function metrics(d = {}) {
+  $("#chatMetrics").replaceChildren(...[
+    ["First text", fmt(d.first, 2, " s")], ["Elapsed", fmt(d.seconds, 2, " s")],
+    ["Input / output", num(d.prompt_tokens) + " / " + num(d.completion_tokens)],
+    ["End-to-end", fmt(d.rate, 1, " tok/s")]
+  ].map(([name, value]) => {
+    const item = node("div");
+    item.append(node("span", name), node("strong", value));
+    return item;
+  }));
+}
+function startConsole() {
+  metrics();
+  renderHistory(STATUS.history || []);
+  renderStatus();
+  if (standalone) {
+    $("#hardware").textContent = "Standalone replay has no host connection.";
+    $("#hardwareNote").hidden = true;
+  } else {
+    sensors();
+    setTimeout(async function poll() {
+      if (!document.hidden && !running) await refresh();
+      setTimeout(poll, 3000);
+    }, 3000);
+  }
+  const initial = location.hash.slice(1);
+  navigate($$(".tab").some(t => !t.hidden && t.dataset.screen === initial) ? initial :
+    STATUS.mode === "live" ? "inference" : "evidence");
+  window.addEventListener("hashchange", () => navigate(location.hash.slice(1)));
+}
+const presets = [$("#prompt").value,
+  "Write a Python function to merge overlapping time intervals. Include two small tests.",
+  "Write a 120-word story about a robot that discovers a garden on Mars. End with a surprise."];
+$$(".presets button").forEach((b, i) => b.onclick = () => {
+  $("#prompt").value = presets[i];
+  $("#prompt").focus();
+});
+async function post(path, body, signal) {
+  const r = await fetch("/api/" + path, {method:"POST", headers:{"Content-Type":"application/json"},
+    body:JSON.stringify(body), signal});
+  if (!r.ok) throw Error((await r.json()).error || "Request failed");
+  return r;
+}
+$("#stop").onclick = () => controller?.abort();
+$("#ask").onsubmit = async e => {
+  e.preventDefault();
+  if (running || $("#generate").disabled) return;
+  running = true;
+  controls();
+  controller = new AbortController();
+  $("#stop").hidden = false;
+  const answer = $("#answer"), state = $("#chatState");
+  answer.textContent = "";
+  $("#answerSource").textContent = source(STATUS);
+  state.className = "";
+  state.textContent = "Waiting for response…";
+  metrics();
+  try {
+    const r = await post("chat", {prompt:$("#prompt").value, max_tokens:+$("#limit").value, target:target()}, controller.signal);
+    const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = "", complete = false;
+    while (true) {
+      const {value, done} = await reader.read();
+      if (done) break;
+      buffer += value;
+      const lines = buffer.split("\n");
+      buffer = lines.pop();
+      for (const line of lines) {
+        const d = JSON.parse(line);
+        if (d.error) throw Error(d.error);
+        if (d.text) {
+          const bottom = answer.scrollHeight - answer.scrollTop - answer.clientHeight < 50;
+          answer.append(document.createTextNode(d.text));
+          if (bottom) answer.scrollTop = answer.scrollHeight;
+          state.textContent = "Receiving response…";
+          metrics(d);
+        }
+        if (d.done) {
+          complete = true;
+          metrics(d);
+          state.textContent = (d.first == null ? "Complete · Non-streamed" : "Complete · Streamed") +
+            (d.rate == null ? " · Token usage unavailable" : "");
+        }
+      }
+    }
+    if (!complete) throw Error("Response interrupted");
+  } catch (err) {
+    state.className = "error";
+    state.textContent = controller.signal.aborted ? "Stream closed. The server may still be generating." : err.message;
+  } finally {
+    $("#stop").hidden = true;
+    running = false;
+    await refresh();
+  }
+};
+function plot(rows) {
+  const rate = Math.max(...rows.map(r => r.aggregate_output_tok_s || 0));
+  const latency = Math.max(...rows.map(r => r.latency_p50 || 0));
+  const chart = $("#chart");
+  chart.replaceChildren();
+  for (const r of rows) {
+    chart.append(node("h3", r.concurrency + " concurrent · " + r.failed + "/" + r.requests + " failed · " +
+      num(r.prompt_tokens) + " in / " + num(r.completion_tokens) + " out · " + fmt(r.wall_seconds, 3, " s wall")),
+      meter("Aggregate", fmt(r.aggregate_output_tok_s, 1, " tok/s"), r.aggregate_output_tok_s / rate),
+      meter("Median", fmt(r.latency_p50, 3, " s"), r.latency_p50 / latency, true));
+  }
+}
+function renderHistory(rows) {
+  historyRows = rows;
+  const table = node("table");
+  const head = table.insertRow();
+  for (const h of ["Time","Source","N","Failed","In","Out","Median s","Max s","Mean tok/s","Total tok/s"])
+    head.append(node("th", h));
+  for (const r of [...rows].reverse()) {
+    const tr = table.insertRow();
+    for (const v of [new Date(r.timestamp*1000).toLocaleTimeString(), source(r), r.requests, r.failed,
+      r.prompt_tokens, r.completion_tokens, r.latency_p50, r.latency_max, r.mean_output_tok_s, r.aggregate_output_tok_s])
+      tr.insertCell().textContent = v ?? "—";
+  }
+  $("#runs").replaceChildren(rows.length ? table : node("p","No runs yet."));
+}
+$("#cancelScale").onclick = () => { cancelScale = true; $("#cancelScale").disabled = true; };
+$("#experiment").onsubmit = async e => {
+  e.preventDefault();
+  if (running || $("#probeBtn").disabled) return;
+  const scaling = e.submitter === $("#scale");
+  const steps = scaling ? [0, ...levels()] : [+$("#pConc").value];
+  const params = {prompt_tokens:+$("#pPrompt").value, max_tokens:+$("#pMax").value, target:target()};
+  const rows = [], progress = $("#progress"), label = source(STATUS);
+  running = true;
+  cancelScale = false;
+  $("#cancelScale").hidden = !scaling;
+  $("#cancelScale").disabled = false;
+  controls();
+  plot(rows);
+  progress.className = "panel-lede";
+  try {
+    for (const n of steps) {
+      progress.textContent = label + (n ? " · Running " + n + " concurrent…" : " · Warming up…");
+      const d = await (await post("probe", {...params, concurrency:n || 1, warmup:!n})).json();
+      if (d.mode !== "live") throw Error(d.reason);
+      if (n) { rows.push(d); plot(rows); }
+      if (d.failed === d.requests) throw Error(n ? "All requests failed" : "Warmup failed");
+      if (cancelScale) break;
+    }
+    progress.textContent = label + (cancelScale ? " · Stopped" : " · Complete") +
+      " · ≈" + params.prompt_tokens + " prompt tokens · max " + params.max_tokens + " output";
+  } catch (err) {
+    progress.classList.add("error");
+    progress.textContent = label + " · " + err.message;
+  } finally {
+    $("#cancelScale").hidden = true;
+    running = false;
+    await refresh();
+  }
+};
+$("#clear").onclick = async () => {
+  if (!confirm("Clear measurement history for every viewer?")) return;
+  try {
+    await post("reset", {});
+    plot([]);
+    $("#progress").textContent = "";
+    await refresh();
+  } catch (err) { $("#progress").textContent = err.message; }
+};
+function download(format) {
+  const keys = Object.keys(historyRows[0]);
+  const quote = v => {
+    const text = String(v ?? "");
+    return '"' + (/^[=+@\-\t\r]/.test(text) ? "'" : "") + text.replaceAll('"', '""') + '"';
+  };
+  const csv = format === "csv";
+  const data = csv ? [keys.join(","), ...historyRows.map(r => keys.map(k => quote(r[k])).join(","))].join("\r\n")
+                   : JSON.stringify(historyRows, null, 2);
+  const a = node("a");
+  a.href = URL.createObjectURL(new Blob([data], {type:csv ? "text/csv" : "application/json"}));
+  a.download = "inference-runs." + format;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+$("#json").onclick = () => download("json");
+$("#csv").onclick = () => download("csv");
 boot();

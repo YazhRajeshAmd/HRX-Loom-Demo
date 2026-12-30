@@ -5,7 +5,7 @@ Inline the frontend + catalog into a single HTML file that needs no backend.
     python3 scripts/build_standalone.py --output dist/hrx-loom-demo.html
 
 The result is permanently in REPLAY mode - it has no way to reach a
-loom-serve, so it shows published loom-fun data only and says so. That is the
+loom-serve, so it uses published data and the included recordings. That is the
 point: it opens on any laptop, with no Python and no network, which is what you
 want when the room has neither.
 
@@ -13,6 +13,7 @@ Use app.py instead when you want to measure against a real loom-serve.
 """
 
 import argparse
+import base64
 import json
 import pathlib
 import sys
@@ -23,13 +24,18 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 def build() -> str:
     html = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
     css = (ROOT / "frontend" / "styles.css").read_text(encoding="utf-8")
-    js = (ROOT / "frontend" / "app.js").read_text(encoding="utf-8")
+    for name in ("catalog", "skills", "docs"):
+        png = (ROOT / "frontend" / f"{name}.png").read_bytes()
+        encoded = base64.b64encode(png).decode("ascii")
+        html = html.replace(f'src="{name}.png"', f'src="data:image/png;base64,{encoded}"')
     catalog = json.loads((ROOT / "data" / "catalog.json").read_text(encoding="utf-8"))
+
+    catalog["recordings"] = json.loads((ROOT / "data" / "recordings.json").read_text())
 
     # Replace the backend fetches with the baked-in payload. The status object
     # is hard-wired to replay so this build can never claim a live reading.
     shim = (
-        "const __CATALOG__ = " + json.dumps(catalog, separators=(",", ":")) + ";\n"
+        "const __CATALOG__ = " + json.dumps(catalog, separators=(",", ":")).replace("<", "\\u003c") + ";\n"
         "const __STATUS__ = " + json.dumps({
             "mode": "replay",
             "loom_serve_url": "(standalone build - no backend)",
@@ -53,9 +59,11 @@ def build() -> str:
     html = html.replace(
         '<link rel="stylesheet" href="styles.css">',
         "<style>\n" + css + "\n</style>")
-    html = html.replace(
-        '<script src="app.js"></script>',
-        "<script>\n" + shim + js + "\n</script>")
+    for name in ("compare", "show", "app"):
+        js = (ROOT / "frontend" / f"{name}.js").read_text(encoding="utf-8")
+        if name == "app":
+            js = shim + js
+        html = html.replace(f'<script src="{name}.js"></script>', "<script>\n" + js + "\n</script>")
 
     # Make the standalone nature visible rather than implied.
     html = html.replace(
